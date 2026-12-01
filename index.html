@@ -663,7 +663,7 @@ const TOOLS = {
   axe: { r: 1.0, pow: 1.4, vein: .8, dmg: 58, dur: .6 },
   sledge: { r: 1.75, pow: 3.4, vein: 1.5, dmg: 85, dur: 1.05 },
 };
-function toolStat(kind){ const t = TOOLS[kind] || TOOLS.pick; if (kind === 'pick' && state.owned.pick2) return { ...t, r: 1.4, pow: 2.7, vein: 1.5, dmg: 51, dur: .58 }; return t; }
+function toolStat(kind){ if (kind === 'forged'){ const w = state.forged && state.forged[clamp(state.fsel | 0, 0, state.forged.length - 1)]; if (w) return { r: .8, pow: .55, vein: .5, dmg: w.dmg, dur: w.dur }; } const t = TOOLS[kind] || TOOLS.pick; if (kind === 'pick' && state.owned.pick2) return { ...t, r: 1.4, pow: 2.7, vein: 1.5, dmg: 51, dur: .58 }; return t; }
 
 function modelPickaxe(tier){
   return toolModel('pick', tier === 2);
@@ -1148,8 +1148,8 @@ const fire = (() => {
 // log benches
 for (const [a, len] of [[-.4, 2.2], [2.3, 2.0], [3.6, 1.8]]){
   const x = FIRE.x + Math.cos(a) * 2.5, z = FIRE.z + Math.sin(a) * 2.5;
-  const g = new THREE.Group(); const lg = mk(new THREE.CylinderGeometry(.24, .26, len, 8), M(0x6e4a2c), g, 0, .22, 0); lg.rotation.x = Math.PI / 2;
-  for (const s of [-1, 1]) mk(new THREE.CircleGeometry(.24, 8), M(0xc9a26b), g, 0, .22, s * (len / 2 + .002)).rotation.y = s > 0 ? 0 : Math.PI;
+  const g = new THREE.Group(); const lg = mk(new THREE.CylinderGeometry(.25, .25, len, 8, 1, true), M(0x6e4a2c, { side: THREE.DoubleSide }), g, 0, .22, 0); lg.rotation.x = Math.PI / 2;
+  mk(new THREE.CylinderGeometry(.235, .235, len + .006, 8), M(0xc9a26b), g, 0, .22, 0).rotation.x = Math.PI / 2;
   placeGroup(g, x, z, -a); addBox(x, z, .28, len / 2, -a); surfaceHit.push(g);
 }
 tent(-8, 7.5, facing(-8, 7.5, FIRE.x, FIRE.z));
@@ -3892,11 +3892,11 @@ function updateHUD(){
   else ce.style.display = 'none';
   const le = $('lamp'); le.style.display = state.owned.lantern && !state.riding && started ? 'block' : 'none'; le.innerHTML = `Lantern <b>${state.lanternOn ? 'ON' : 'OFF'}</b> [F]`;
 }
-function toolList(){ return ['hand', 'pick', ...(state.owned.axe ? ['axe'] : []), ...(state.owned.sledge ? ['sledge'] : []), ...(state.owned.drill ? ['drill'] : []), ...(state.owned.jack ? ['jack'] : []), ...(state.dyn > 0 ? ['dyn'] : []), ...(state.torches > 0 ? ['torch'] : []), ...(state.owned.pan ? ['pan'] : []), ...Object.keys(GUNS).filter(k => state.owned[k] || k === 'pistol'), ...(HP.fish && HP.model ? ['fish'] : [])]; }
-function toolName(k){ return k === 'hand' ? 'Hands' : k === 'pick' ? (state.owned.pick2 ? 'Steel Pick' : 'Pickaxe') : k === 'axe' ? 'Axe' : k === 'sledge' ? 'Sledgehammer' : k === 'drill' ? 'Power Drill' : k === 'jack' ? 'Jackhammer' : k === 'dyn' ? `Dynamite ${state.dyn}` : k === 'torch' ? `Torches ${state.torches}` : k === 'pan' ? 'Gold Pan' : k === 'fish' ? 'Fish' : GUNS[k] ? `${GUNS[k].name} ${state.reloadT > 0 && state.tool === k ? '...' : state.ammo[k]}` : k; }
+function toolList(){ return ['hand', 'pick', ...(state.owned.axe ? ['axe'] : []), ...(state.owned.sledge ? ['sledge'] : []), ...(state.forged && state.forged.length ? ['forged'] : []), ...(state.owned.drill ? ['drill'] : []), ...(state.owned.jack ? ['jack'] : []), ...(state.dyn > 0 ? ['dyn'] : []), ...(state.torches > 0 ? ['torch'] : []), ...(state.owned.pan ? ['pan'] : []), ...Object.keys(GUNS).filter(k => state.owned[k] || k === 'pistol'), ...(HP.fish && HP.model ? ['fish'] : [])]; }
+function toolName(k){ return k === 'hand' ? 'Hands' : k === 'pick' ? (state.owned.pick2 ? 'Steel Pick' : 'Pickaxe') : k === 'axe' ? 'Axe' : k === 'sledge' ? 'Sledgehammer' : k === 'forged' ? (curForged() ? curForged().name : 'Weapon') : k === 'drill' ? 'Power Drill' : k === 'jack' ? 'Jackhammer' : k === 'dyn' ? `Dynamite ${state.dyn}` : k === 'torch' ? `Torches ${state.torches}` : k === 'pan' ? 'Gold Pan' : k === 'fish' ? 'Fish' : GUNS[k] ? `${GUNS[k].name} ${state.reloadT > 0 && state.tool === k ? '...' : state.ammo[k]}` : k; }
 function selectTool(t){
   if (state.pan || state.tool === t) return;
-  if ((t === 'shovel' && !state.owned.shovel) || (t === 'pan' && !state.owned.pan) || (GUNS[t] && !state.owned[t] && t !== 'pistol') || (t === 'fish' && !(HP.fish && HP.model)) || (t === 'drill' && !state.owned.drill) || (t === 'jack' && !state.owned.jack) || (t === 'axe' && !state.owned.axe) || (t === 'sledge' && !state.owned.sledge) || (t === 'dyn' && state.dyn <= 0) || (t === 'torch' && !(state.torches > 0))) return;
+  if ((t === 'shovel' && !state.owned.shovel) || (t === 'pan' && !state.owned.pan) || (GUNS[t] && !state.owned[t] && t !== 'pistol') || (t === 'fish' && !(HP.fish && HP.model)) || (t === 'drill' && !state.owned.drill) || (t === 'jack' && !state.owned.jack) || (t === 'axe' && !state.owned.axe) || (t === 'sledge' && !state.owned.sledge) || (t === 'forged' && !(state.forged && state.forged.length)) || (t === 'dyn' && state.dyn <= 0) || (t === 'torch' && !(state.torches > 0))) return;
   state.tool = t; state.swing = null; state.switchT = .2; SFX.click(); updateHUD();
 }
 
@@ -4549,7 +4549,7 @@ function updateCampfires(dt, t){
   }
 }
 // a log bench to sit round the fire
-function logBench(parent, x, z, rot, hf, len = 2){ const y = hf(x, z), l = mk(new THREE.CylinderGeometry(.24, .26, len, 9), M(0x6e4a2c), parent, x, y + .26, z); l.rotation.set(0, rot, Math.PI / 2); mk(new THREE.CircleGeometry(.24, 9), M(0xc8a070), parent, x + Math.cos(rot) * len / 2 + .01, y + .26, z - Math.sin(rot) * len / 2).rotation.y = rot + Math.PI / 2; addBox(x, z, len / 2, .26, rot); }
+function logBench(parent, x, z, rot, hf, len = 2){ const y = hf(x, z), l = mk(new THREE.CylinderGeometry(.25, .25, len, 9, 1, true), M(0x6e4a2c, { side: THREE.DoubleSide }), parent, x, y + .26, z); l.rotation.set(0, rot, Math.PI / 2); mk(new THREE.CylinderGeometry(.235, .235, len + .006, 9), M(0xc8a070), parent, x, y + .26, z).rotation.set(0, rot, Math.PI / 2); addBox(x, z, len / 2, .26, rot); }
 // posts with a rope of lanterns strung between them
 function lanternString(parent, pts, hf, col = 0xffc070){
   const posts = pts.map(([x, z]) => { const y = hf(x, z); tbox(.16, 3.4, .16, x, y + 1.7, z, M(0x4a3422), parent); addCircle(x, z, .12); return new V3(x, y + 3.3, z); });
@@ -5424,6 +5424,7 @@ function spawnBoss(kind){
   if (back){ b.pos.copy(back.p); } else { const f = camFwd().setY(0).normalize(); b.pos.copy(player.pos).addScaledVector(f, 16); }
   b.pos.y = groundY(b, b.pos.x, b.pos.z, b.pos.y + 2);
   b.yaw = Math.atan2(player.pos.x - b.pos.x, player.pos.z - b.pos.z) + Math.PI;
+  if (D.init) D.init(b);
   BOSSES.push(b); SFX.roar(1); player.shake = .5; toast(`<b>${D.name}</b> has come for you.`); updateBossBar();
 }
 function despawnBoss(kind){ const i = BOSSES.findIndex(b => b.kind === kind); if (i < 0) return; scene.remove(BOSSES[i].m.g); BOSSES.splice(i, 1); updateBossBar(); }
@@ -5438,16 +5439,16 @@ function updateBossBar(){
 // pickaxe, bullets, dynamite: anything can hurt a boss (the bear's helmet takes some of a head shot)
 function bossRay(o, d, far){
   let best = null;
-  for (const b of BOSSES){ if (b.dead || b.zone !== state.zone) continue; for (const h of b.m.hits){ const c = h.o.getWorldPosition(new V3()), t = raySphere(o, d, c, h.r * b.scale); if (t < (best ? best.t : far)) best = { b, h, t, p: o.clone().addScaledVector(d, t) }; } }
+  for (const b of [...BOSSES, ...(typeof MINIONS !== 'undefined' ? MINIONS : [])]){ if (b.dead || b.hidden || b.zone !== state.zone) continue; for (const h of b.m.hits){ const c = h.o.getWorldPosition(new V3()), t = raySphere(o, d, c, h.r * b.scale); if (t < (best ? best.t : far)) best = { b, h, t, p: o.clone().addScaledVector(d, t) }; } }
   return best;
 }
 function damageBoss(b, n, at, h){
   if (b.dead) return;
-  let k = h ? h.k : 1; if (h && h.armour){ SFX.clang(); sparks(at, 6); }
+  let k = (h ? h.k : 1) * (b.vuln > 0 ? 1.5 : 1); if (h && h.armour){ SFX.clang(); sparks(at, 6); }
   else spawnPart(PGEO.dust, M(b.kind === 'bear' ? 0x8a2a1a : 0x8a8478, { transparent: true, opacity: .7 }), at.clone(), new V3(mr(-1, 1), mr(.5, 2), mr(-1, 1)), .6, { g: 2, grow: 1.5 });
   const dmg = Math.round(n * k); b.hp -= dmg; b.flash = .12; floatText(`${dmg}`, at.clone().add(new V3(0, .3, 0)), k > 1.1 ? 'crit' : 'dmg', .8);
-  if (b.state !== 'attack') b.state = 'chase';
-  if (b.hp <= 0) killBoss(b, at);
+  if (b.state !== 'attack' && !b.D.init && !b.minion) b.state = 'chase';
+  if (b.hp <= 0){ if (b.minion) killMinion(b); else killBoss(b, at); }
   updateBossBar();
 }
 function killBoss(b){
@@ -5479,6 +5480,7 @@ function bossTarget(b){
 function updateBosses(dt){
   dropCrumbs(dt);
   for (const b of BOSSES){
+    if (b.kind === 'baron'){ updateBaron(b, dt); continue; }
     const D = b.D, m = b.m; b.t += dt; b.flash = Math.max(0, b.flash - dt);
     m.g.visible = b.zone === state.zone || (b.zone === 0 && surface.visible);
     if (b.dead){ b.dead -= dt; m.body.rotation.x = lerp(m.body.rotation.x, -1.4, Math.min(1, dt * 2)); m.g.position.y = lerp(m.g.position.y, b.pos.y - .6, dt); continue; }
@@ -6649,7 +6651,7 @@ function deepBite(p, d, r, pow){
 function deepPower(kind){
   const L = deepLayer(player.pos.y), sup = state.superPick ? 1 : 0;
   if (kind === 'shovel') return { r: 1.15, pow: L.hard <= 1.5 ? 1.5 : .5 };
-  if (kind === 'hand' || kind === 'axe' || kind === 'sledge'){ const t = toolStat(kind); return { r: sup ? Math.max(t.r, 2.6) : t.r, pow: sup ? 12 : t.pow }; }
+  if (kind === 'hand' || kind === 'axe' || kind === 'sledge' || kind === 'forged'){ const t = toolStat(kind); return { r: sup ? Math.max(t.r, 2.6) : t.r, pow: sup ? 12 : t.pow }; }
   const steel = state.owned.pick2;
   return { r: sup ? 2.6 : steel ? 1.4 : 1.18, pow: sup ? 12 : steel ? 2.7 : 1.8 };
 }
@@ -7911,7 +7913,7 @@ function updatePeak(dt, t){
 }
 // ============================================================ FEEDBACK (press N: pick what's wrong, say a word if you like, and it's sent with a screenshot and where you were)
 const GAME_VERSION = 'r17';
-const FB = { want: false, shot: null, errors: [], t0: performance.now(), opts: new Set(), ctx: null, wasLocked: false, url: 'http://127.0.0.1:8792', token: '925fb1eee0350b00d507b227' };
+const FB = { want: false, shot: null, errors: [], t0: performance.now(), opts: new Set(), ctx: null, wasLocked: false, url: 'http://127.0.0.1:8792', token: '6d9215feccbfe815dcafc683' };
 const FB_OPTS = ['Something broke', 'Unclear what to do', 'Too hard', 'Too easy', 'Controls feel off', 'Performance issue', 'Looks wrong', 'Love this'];
 let fbOpen = false;
 function fbErr(m){ FB.errors.push({ t: new Date().toISOString(), gameTime: +(typeof time === 'number' ? time : 0).toFixed(1), m: String(m).slice(0, 400) }); if (FB.errors.length > 15) FB.errors.shift(); }
@@ -8031,18 +8033,589 @@ setInterval(() => {
   if (!DEMO || !state.riding || !cart.piece || !cart.piece.end) { demoEndT = 0; return; }
   if (cart.s > cart.piece.len - 6 && Math.abs(cart.v) < 1.5){ demoEndT += .25; if (demoEndT >= 1){ demoEndT = -99; demoTick('ride'); toast("End of the line! (The full game's track never ends.) Back up you go."); setTimeout(() => { liftUp(); }, 900); } }
 }, 250);
+// ============================================================ THE DRILL BARON: a squat mole-man in goggles who rules the underground from the seat
+// of a giant drill tank. Ring the bell at the forge and he bursts up out of the ground.
+//  - drives at you and grinds with the drill up close
+//  - revs up and CHARGES in a straight line (dodge sideways; if he rams something he's stuck and his cab is open: hit him hard)
+//  - BURROWS: dives under the ground, a trail of dirt hunts you down, then the ground cracks and he erupts beneath you (keep moving)
+//  - lobs DRILL BOMBS that land, flash and blow
+//  - below half health, sends out little DRILL MOLES to nip at your ankles, and everything gets faster
+function modelBaron(){
+  const g = new THREE.Group(), iron = M(0x5e5750), ironL = M(0x8a8278), rust = M(0x7a4a2c), brass = MS(0xc89a3a, { metalness: .9, roughness: .3 });
+  const red = M(0x8a2418), tread = M(0x222020), glass = new THREE.MeshLambertMaterial({ color: 0xffd060, emissive: 0xffa020, emissiveIntensity: 1.2 });
+  const body = new THREE.Group(); body.position.y = 0; g.add(body);
+  // the hull and its treads
+  const hull = mk(lowpoly(new THREE.BoxGeometry(3.2, 1.5, 4.4), .04), iron, body, 0, 1.45, .2);
+  mk(new THREE.BoxGeometry(3.3, .3, 4.5), red, body, 0, 2.25, .2);
+  for (let k = 0; k < 12; k++){ const sd = k < 6 ? -1 : 1; mk(new THREE.SphereGeometry(.07, 6, 4), brass, body, sd * 1.62, 1.75, -1.6 + (k % 6) * .7); }
+  const treads = [];
+  for (const sd of [-1, 1]){
+    mk(new THREE.BoxGeometry(.8, 1.1, 4.8), tread, body, sd * 1.85, .6, .2);
+    for (let k = 0; k < 5; k++){ const w = mk(new THREE.CylinderGeometry(.42, .42, .84, 10), ironL, body, sd * 1.85, .55, -1.6 + k * .9); w.rotation.z = Math.PI / 2; treads.push(w); }
+    mk(new THREE.BoxGeometry(.9, .12, 4.9), ironL, body, sd * 1.85, 1.18, .2);
+  }
+  // the drill: a big ridged cone out the front (-z), on a spinning collar
+  const drill = new THREE.Group(); drill.position.set(0, 1.45, -2.2); body.add(drill);
+  mk(new THREE.CylinderGeometry(1.1, 1.25, .5, 14), ironL, drill, 0, 0, 0).rotation.x = Math.PI / 2;
+  const bit = new THREE.Group(); drill.add(bit);
+  const cone = mk(new THREE.ConeGeometry(1.05, 2.8, 14), MS(0xc8ced6, { metalness: .45, roughness: .35 }), bit, 0, 0, -1.6); cone.rotation.x = -Math.PI / 2;
+  for (let k = 0; k < 7; k++){ const t = k / 7, r = 1.0 * (1 - t) + .1; const rg = mk(new THREE.TorusGeometry(r, .07, 4, 14), brass, bit, 0, 0, -.4 - t * 2.4); rg.rotation.y = k * .5; rg.rotation.x = .25; }
+  const tipM = mk(new THREE.SphereGeometry(.18, 6, 4), MS(0xd0d4da, { metalness: .9 }), bit, 0, 0, -3.0);
+  // the cab: the Baron himself sits up top behind a riveted shield
+  const cab = new THREE.Group(); cab.position.set(0, 2.4, .5); body.add(cab);
+  mk(new THREE.BoxGeometry(1.9, .7, .2), iron, cab, 0, .35, -.9);
+  for (let k = 0; k < 5; k++) mk(new THREE.SphereGeometry(.05, 5, 4), brass, cab, -.8 + k * .4, .62, -1.01);
+  mk(new THREE.BoxGeometry(1.5, .4, 1.2), M(0x5a2a1a), cab, 0, .2, .1);
+  const baron = new THREE.Group(); baron.position.set(0, .45, 0); cab.add(baron);
+  const coat = M(0x6a4228), skin = M(0xb89078), fur = M(0x4a3426);
+  const torso = mk(new THREE.SphereGeometry(.62, 12, 10), coat, baron, 0, .5, 0); torso.scale.set(1.15, 1, .9);
+  mk(new THREE.BoxGeometry(.9, .14, .7), M(0x2a1a10), baron, 0, .22, 0);
+  mk(new THREE.BoxGeometry(.2, .14, .05), brass, baron, 0, .22, -.36);
+  const head = new THREE.Group(); head.position.set(0, 1.25, -.05); baron.add(head);
+  mk(new THREE.SphereGeometry(.42, 12, 10), skin, head, 0, 0, 0).scale.set(1.05, .95, 1);
+  const snout = mk(new THREE.SphereGeometry(.2, 10, 8), skin, head, 0, -.12, -.38); snout.scale.set(1.1, .85, 1.3);
+  mk(new THREE.SphereGeometry(.09, 8, 6), M(0xd06a7a), head, 0, -.06, -.62);
+  for (const sd of [-1, 1]) mk(new THREE.BoxGeometry(.07, .12, .03), M(0xf4ecd8), head, sd * .045, -.32, -.48);
+  const jaw = new THREE.Group(); jaw.position.set(0, -.28, -.2); head.add(jaw); mk(new THREE.BoxGeometry(.3, .08, .25), skin, jaw, 0, 0, -.05);
+  // big round goggles with glowing lenses, on a strap; a miner's helmet with its lamp
+  for (const sd of [-1, 1]){ const gg = mk(new THREE.CylinderGeometry(.15, .15, .12, 12), brass, head, sd * .19, .1, -.34); gg.rotation.x = Math.PI / 2; mk(new THREE.CircleGeometry(.11, 12), glass, head, sd * .19, .1, -.405).rotation.y = Math.PI; }
+  mk(new THREE.TorusGeometry(.42, .04, 4, 18), M(0x2a1a10), head, 0, .1, 0).rotation.x = Math.PI / 2;
+  const helm = mk(new THREE.SphereGeometry(.46, 12, 8, 0, Math.PI * 2, 0, 1.3), M(0x7a3a1a), head, 0, .12, .02); helm.scale.set(1.02, .9, 1.05);
+  mk(new THREE.CylinderGeometry(.5, .5, .04, 14), M(0x7a3a1a), head, 0, .12, 0);
+  const hl = mk(new THREE.CylinderGeometry(.08, .1, .1, 8), brass, head, 0, .38, -.36); hl.rotation.x = Math.PI / 2 - .3;
+  mk(new THREE.CircleGeometry(.07, 8), glass, head, 0, .4, -.42).rotation.y = Math.PI;
+  for (const sd of [-1, 1]){ mk(new THREE.SphereGeometry(.1, 6, 5), fur, head, sd * .38, .05, .05); }
+  // arms on the levers; big digging claws
+  const arms = [];
+  for (const sd of [-1, 1]){
+    const sh = new THREE.Group(); sh.position.set(sd * .62, .75, -.05); baron.add(sh);
+    const up = mk(new THREE.CylinderGeometry(.13, .15, .55, 8), coat, sh, 0, -.25, -.1); up.rotation.x = .9;
+    const paw = mk(new THREE.SphereGeometry(.17, 8, 6), skin, sh, 0, -.42, -.42); paw.scale.set(1.2, .7, 1.2);
+    for (let c = 0; c < 3; c++){ const cl = mk(new THREE.ConeGeometry(.035, .2, 4), M(0xf0e8d8), sh, (c - 1) * .08, -.45, -.58); cl.rotation.x = -1.4; }
+    const lever = mk(new THREE.CylinderGeometry(.03, .03, .6, 5), ironL, cab, sd * .45, .25, -.55); lever.rotation.x = -.4;
+    arms.push({ sh, paw, lever, sd });
+  }
+  // smokestacks and headlamps
+  const stacks = [];
+  for (const sd of [-1, 1]){ const s = mk(new THREE.CylinderGeometry(.18, .22, 1.6, 8), iron, body, sd * .9, 3.0, 2.0); stacks.push(s); mk(new THREE.TorusGeometry(.22, .05, 4, 10), brass, body, sd * .9, 3.8, 2.0).rotation.x = Math.PI / 2; }
+  for (const sd of [-1, 1]){ mk(new THREE.CylinderGeometry(.2, .24, .2, 10), brass, body, sd * 1.25, 2.05, -1.95).rotation.x = Math.PI / 2; mk(new THREE.CircleGeometry(.17, 10), glass, body, sd * 1.25, 2.05, -2.06).rotation.y = Math.PI; }
+  // a pennant
+  mk(new THREE.CylinderGeometry(.03, .03, 1.6, 5), ironL, body, -1.3, 3.0, 2.3);
+  const flag = mk(new THREE.PlaneGeometry(.8, .45), new THREE.MeshLambertMaterial({ color: 0x8a2418, side: THREE.DoubleSide }), body, -.9, 3.55, 2.3);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return { g, body, drill, bit, cab, baron, head, jaw, arms, legs: [], treads, stacks, flag, tipM, height: 4.4, hits: [{ o: hull, r: 2.3, k: 1 }, { o: head, r: .75, k: 1.6 }, { o: torso, r: .75, k: 1.3 }, { o: tipM, r: 1.2, k: .5, armour: true }] };
+}
+BOSS_DEFS.baron = { name: 'The Drill Baron', size: 1.15, hp: 3200, speed: 6, sprint: 8, reach: 4.2, dmg: 26, r: 2, model: modelBaron, reward: 2500, init: b => { b.state = 'rise'; b.t = 0; b.cd = { charge: 4, burrow: 12, bombs: 7, bots: 0, grind: 0 }; b.vuln = 0; b.phase = 1; b.spin = 0; } };
+const MINIONS = [], DBOMBS = [], CRACKS = [];
+function modelDrillMole(){
+  const g = new THREE.Group(), body = mk(new THREE.SphereGeometry(.38, 10, 8), M(0x5a4030), g, 0, .38, 0); body.scale.set(1, .8, 1.3);
+  const d = mk(new THREE.ConeGeometry(.22, .6, 8), MS(0x9a9ea4, { metalness: .8, roughness: .3 }), g, 0, .38, -.7); d.rotation.x = -Math.PI / 2;
+  for (const sd of [-1, 1]) mk(new THREE.CylinderGeometry(.1, .1, .07, 8), new THREE.MeshLambertMaterial({ color: 0xffd060, emissive: 0xffa020 }), g, sd * .14, .55, -.35).rotation.x = Math.PI / 2;
+  mk(new THREE.BoxGeometry(.5, .18, .7), M(0x222020), g, 0, .1, 0);
+  return { g, drill: d, hits: [{ o: body, r: .5, k: 1 }] };
+}
+function killMinion(m){ m.dead = 1; SFX.breakRock(); chips(m.pos.clone().add(new V3(0, .4, 0)), 10, 0x5a4030); scene.remove(m.m.g); const i = MINIONS.indexOf(m); if (i >= 0) MINIONS.splice(i, 1); }
+function baronHitPlayer(b, n, push, up = 6){
+  if (state.riding){ hurt(n * .6); return; }
+  hurt(n); _bsV.subVectors(player.pos, b.pos).setY(0); if (_bsV.lengthSq() < .01) _bsV.set(1, 0, 0); _bsV.normalize(); player.vel.addScaledVector(_bsV, push).add(new V3(0, up, 0)); player.onGround = false; player.tumble = .7;
+}
+function baronDust(p, n, col = 0xb8a07e){ for (let k = 0; k < n; k++) spawnPart(PGEO.dust, M(col, { transparent: true, opacity: .55 }), p.clone().add(new V3(mr(-1, 1), mr(0, .5), mr(-1, 1))), new V3(mr(-3, 3), mr(1, 4), mr(-3, 3)), mr(.5, .9), { g: 3, grow: 1.1 }); }
+function faceTo(b, p, k){ const want = Math.atan2(p.x - b.pos.x, p.z - b.pos.z) + Math.PI; let dy = want - b.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); b.yaw += dy * k; return Math.abs(dy); }
+function updateBaron(b, dt){
+  const D = b.D, m = b.m, tp = state.riding ? cart.g.position : player.pos, same = b.zone === state.zone, dist = same ? Math.hypot(tp.x - b.pos.x, tp.z - b.pos.z) : 999;
+  b.t += dt; b.flash = Math.max(0, b.flash - dt); b.vuln = Math.max(0, b.vuln - dt);
+  for (const k in b.cd) b.cd[k] -= dt * (b.phase > 1 ? 1.35 : 1);
+  m.g.visible = same && !b.hidden;
+  const fwd = _bsT.set(-Math.sin(b.yaw), 0, -Math.cos(b.yaw));
+  const ground = () => { b.pos.y = lerp(b.pos.y, groundY(b, b.pos.x, b.pos.z, b.pos.y + 1.5), Math.min(1, dt * 10)); };
+  const drive = (spd, turn) => { faceTo(b, tgt.p, Math.min(1, dt * turn)); b.pos.addScaledVector(fwd.set(-Math.sin(b.yaw), 0, -Math.cos(b.yaw)), spd * dt); collideWorld(b.zone, b.pos, 1.6); ground(); b.roll = (b.roll || 0) + spd * dt; };
+  const tgt = bossTarget(b);
+  let spin = 2;
+  if (b.dead){ b.dead -= dt; m.body.rotation.z = lerp(m.body.rotation.z, .5, dt); m.g.position.y = lerp(m.g.position.y, b.pos.y - 1.2, dt * .6); if (Math.random() < dt * 8) baronDust(b.pos.clone().add(new V3(0, 2, 0)), 1, 0x3a3836); m.bit.rotation.z += dt * 2; return; }
+  if (b.hp < D.hp * .5 && b.phase === 1){ b.phase = 2; SFX.roar(1); player.shake = .6; toast('<b>The Drill Baron</b>: "You\'ve made me ANGRY! Moles, to me!"'); m.tipM.material = glowM(0xff5a20, 1.2); b.cd.bots = 0; }
+  switch (b.state){
+    case 'rise': { // bursting up out of the ground
+      if (b.t < .05){ b.base = b.pos.y; b.pos.y -= 5; b.yaw = Math.atan2(tp.x - b.pos.x, tp.z - b.pos.z) + Math.PI; }
+      b.pos.y = lerp(b.pos.y, groundY(b, b.pos.x, b.pos.z, b.base + 2), Math.min(1, dt * 2.4)); spin = 30;
+      if (Math.random() < dt * 30) baronDust(new V3(b.pos.x, b.base, b.pos.z), 2);
+      player.shake = Math.max(player.shake, .25);
+      if (b.t > 1.6){ b.state = 'chase'; b.t = 0; toast('<b>The Drill Baron</b>: "Who dares ring MY bell?! Everything under the ground is MINE!"'); SFX.roar(1); }
+      break; }
+    case 'chase': {
+      drive(dist > 14 ? D.sprint : D.speed, 1.6); spin = 6;
+      if (same && dist < 4.6 && b.cd.grind <= 0 && faceTo(b, tp, 0) < .6){ b.state = 'grind'; b.t = 0; b.cd.grind = 2.2; SFX.drill && SFX.drill(); }
+      else if (same && dist > 8 && dist < 34 && b.cd.charge <= 0 && !state.riding){ b.state = 'rev'; b.t = 0; b.cd.charge = mr(8, 11); SFX.roar(.6); }
+      else if (same && dist > 6 && b.cd.burrow <= 0 && !state.riding && b.zone === 0){ b.state = 'dig'; b.t = 0; b.cd.burrow = mr(16, 20); }
+      else if (same && dist > 7 && dist < 30 && b.cd.bombs <= 0){ b.state = 'bombs'; b.t = 0; b.cd.bombs = mr(8, 11); b.thrown = 0; }
+      else if (same && b.phase > 1 && b.cd.bots <= 0 && MINIONS.length < 3){ b.cd.bots = 22; for (let k = 0; k < 3; k++) spawnMinion(b, k); toast('Drill moles! Squash them.'); }
+      break; }
+    case 'grind': { // a jab with the spinning drill
+      spin = 40; faceTo(b, tp, Math.min(1, dt * 3)); const a = b.t / .5; m.drill.position.z = -2.2 - (a < 1 ? 0 : Math.sin(clamp((b.t - .5) / .3, 0, 1) * Math.PI) * 1.4);
+      if (b.t > .62 && !b.hit){ b.hit = true; const tip = m.tipM.getWorldPosition(new V3()); if (same && Math.hypot(tp.x - tip.x, tp.z - tip.z) < 2.6) baronHitPlayer(b, D.dmg, 10); SFX.swipe(); }
+      if (b.t > 1){ b.state = 'chase'; b.hit = false; m.drill.position.z = -2.2; }
+      break; }
+    case 'rev': { // winds the drill up, aiming; then off he goes
+      spin = 10 + b.t * 40; faceTo(b, tp, Math.min(1, dt * 4)); m.body.position.x = mr(-.04, .04);
+      if (Math.random() < dt * 20) baronDust(b.pos.clone().addScaledVector(fwd, -2), 1);
+      if (b.t > (b.phase > 1 ? .8 : 1.15)){ b.state = 'charge'; b.t = 0; b.dir = fwd.clone(); b.from = b.pos.clone(); b.hit = false; SFX.roar(.9); player.shake = .3; }
+      break; }
+    case 'charge': {
+      spin = 55; const sp = b.phase > 1 ? 25 : 21, before = b.pos.clone();
+      b.pos.addScaledVector(b.dir, sp * dt); collideWorld(b.zone, b.pos, 1.6); ground();
+      if (Math.random() < dt * 14) baronDust(b.pos.clone().addScaledVector(b.dir, 1.5), 1);
+      const moved = Math.hypot(b.pos.x - before.x, b.pos.z - before.z);
+      if (!b.hit && same){ const tip = m.tipM.getWorldPosition(new V3()); if (Math.hypot(tp.x - tip.x, tp.z - tip.z) < 2.4 || dist < 2.4){ b.hit = true; baronHitPlayer(b, D.dmg * 1.3, 16, 8); SFX.thud(20); } }
+      // rammed something: stuck, with his cab wide open
+      if (moved < sp * dt * .35 && b.t > .15){ b.state = 'stuck'; b.t = 0; b.vuln = 3; SFX.clang && SFX.clang(); SFX.breakRock(); player.shake = .4; baronDust(b.pos.clone().addScaledVector(b.dir, 3), 12, 0x8a7a6a); toast('He\'s <b>stuck</b>! Hit him now!'); }
+      else if (b.t > 1.5 || b.pos.distanceTo(b.from) > 34){ b.state = 'chase'; b.t = 0; }
+      break; }
+    case 'stuck': { spin = 0; m.body.rotation.z = Math.sin(b.t * 20) * .03; if (b.t > 3){ b.state = 'chase'; b.t = 0; m.body.rotation.z = 0; } break; }
+    case 'dig': { // the drill points down and he sinks out of sight
+      spin = 50; m.body.rotation.x = lerp(m.body.rotation.x, .5, Math.min(1, dt * 3)); b.pos.y -= dt * 3.2;
+      if (Math.random() < dt * 30) baronDust(new V3(b.pos.x, groundY(b, b.pos.x, b.pos.z, b.pos.y + 6), b.pos.z), 2);
+      if (b.t > 1.4){ b.state = 'under'; b.t = 0; b.hidden = true; m.body.rotation.x = 0; SFX.rumble && SFX.rumble(); }
+      break; }
+    case 'under': { // a lump of churned dirt hunts you down
+      const sp = b.phase > 1 ? 11 : 9; _bsV.set(tp.x - b.pos.x, 0, tp.z - b.pos.z); const l = _bsV.length(); if (l > .1) b.pos.addScaledVector(_bsV.multiplyScalar(1 / l), Math.min(l, sp * dt));
+      const gy = groundY(b, b.pos.x, b.pos.z, tp.y + 2); b.pos.y = gy - 4;
+      b.trailT = (b.trailT || 0) - dt; if (b.trailT < 0){ b.trailT = .08; chips(new V3(b.pos.x, gy + .1, b.pos.z), 3, 0x6a5440); if (Math.random() < .3) baronDust(new V3(b.pos.x, gy, b.pos.z), 1); }
+      player.shake = Math.max(player.shake, clamp(.3 - l / 60, .05, .3));
+      if (l < 1.2 || b.t > 4.2){ b.state = 'crack'; b.t = 0; b.at = new V3(tp.x, groundY(b, tp.x, tp.z, tp.y + 2), tp.z); addCrack(b.at, b.phase > 1 ? .75 : .95); }
+      break; }
+    case 'crack': { // the ground cracks where you stood... then up he comes
+      if (b.t > (b.phase > 1 ? .75 : .95)){
+        b.pos.set(b.at.x, b.at.y - 4, b.at.z); b.hidden = false; b.state = 'erupt'; b.t = 0; SFX.boom && SFX.boom(); SFX.breakRock(); player.shake = .7; baronDust(b.at, 26, 0x7a6450); chips(b.at.clone().add(new V3(0, .3, 0)), 24, 0x6a5440);
+        if (same && Math.hypot(tp.x - b.at.x, tp.z - b.at.z) < 3.2) baronHitPlayer(b, 34, 9, 12);
+      }
+      break; }
+    case 'erupt': { spin = 40; b.pos.y = lerp(b.pos.y, b.at.y, Math.min(1, dt * 6)); m.body.rotation.x = Math.sin(clamp(b.t / .9, 0, 1) * Math.PI) * -.5; if (b.t > 1){ b.state = 'chase'; b.t = 0; m.body.rotation.x = 0; } break; }
+    case 'bombs': { // three drill bombs lobbed from the cab
+      spin = 4; faceTo(b, tp, Math.min(1, dt * 3)); m.arms[1].sh.rotation.x = -1.6 * Math.max(0, Math.sin(b.t * 9));
+      if (b.t > .35 + b.thrown * .4 && b.thrown < 3){ throwDrillBomb(b, b.thrown); b.thrown++; }
+      if (b.t > 1.7){ b.state = 'chase'; b.t = 0; m.arms[1].sh.rotation.x = 0; }
+      break; }
+  }
+  // the drill spins, the treads roll, the smoke puffs, the Baron bobs on his seat
+  b.spin = lerp(b.spin, spin, Math.min(1, dt * 4)); m.bit.rotation.z += b.spin * dt;
+  for (const w of m.treads) w.rotation.x = -(b.roll || 0) * 2.4;
+  m.flag.rotation.y = Math.sin(b.t * 6) * .3;
+  m.baron.position.y = .45 + Math.abs(Math.sin(b.t * 7)) * .04; m.head.rotation.y = Math.sin(b.t * .9) * .25;
+  if (b.vuln > 0){ m.head.rotation.z = Math.sin(b.t * 18) * .25; }
+  b.puff = (b.puff || 0) - dt; if (b.puff < 0 && !b.hidden && same){ b.puff = b.state === 'charge' || b.state === 'rev' ? .12 : .3; for (const s of m.stacks){ const p = s.getWorldPosition(new V3()); p.y += .9; spawnPart(PGEO.dust, M(0x4a4846, { transparent: true, opacity: .5 }), p, new V3(mr(-.4, .4), mr(2, 3), mr(-.4, .4)), 1.2, { g: -.5, grow: 1.6 }); } }
+  if (b.spin > 20 && same && dist < 40 && Math.random() < dt * 8) SFX.drill && SFX.drill();
+  m.g.position.copy(b.pos); m.g.rotation.y = b.yaw; m.g.scale.setScalar(D.size); b.scale = D.size;
+  if (b.flash > 0) m.g.position.x += mr(-.05, .05);
+}
+function addCrack(p, life){
+  const g = new THREE.Group(); g.position.copy(p).add(new V3(0, .06, 0)); scene.add(g);
+  const ring = mk(new THREE.RingGeometry(2.6, 3.0, 28), new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: .8, side: THREE.DoubleSide }), g, 0, 0, 0); ring.rotation.x = -Math.PI / 2;
+  for (let k = 0; k < 9; k++){ const c = mk(new THREE.BoxGeometry(.08, .02, mr(1.2, 2.8)), MB(0x1a0e08), g, 0, .01, 0); c.rotation.y = k / 9 * 6.28 + mr(-.2, .2); c.position.set(Math.sin(c.rotation.y) * .9, .01, Math.cos(c.rotation.y) * .9); }
+  CRACKS.push({ g, ring, t: 0, life: life + .6 }); SFX.breakRock();
+}
+function throwDrillBomb(b, k){
+  const from = b.m.baron.getWorldPosition(new V3()).add(new V3(0, 1, 0)), tp = state.riding ? cart.g.position : player.pos;
+  const to = tp.clone().add(new V3(mr(-3, 3) * (k ? 1 : .3), 0, mr(-3, 3) * (k ? 1 : .3))).addScaledVector(player.vel, .5); to.y = groundY(b, to.x, to.z, to.y + 2);
+  const g = new THREE.Group(), c = mk(new THREE.CylinderGeometry(.22, .22, .6, 10), M(0x8a2418), g); c.rotation.z = Math.PI / 2;
+  const tip = mk(new THREE.ConeGeometry(.22, .4, 10), MS(0x9a9ea4, { metalness: .8 }), g, .5, 0, 0); tip.rotation.z = -Math.PI / 2;
+  const light = mk(new THREE.SphereGeometry(.08, 6, 4), MB(0xffd040), g, -.2, .22, 0);
+  g.position.copy(from); scene.add(g); const T = 1.15;
+  DBOMBS.push({ g, light, v: new V3((to.x - from.x) / T, (to.y - from.y) / T + 9 * T, (to.z - from.z) / T), zone: b.zone, t: 0, landed: false, fuse: 1.3 });
+  SFX.throw();
+}
+function spawnMinion(b, k){
+  const m = modelDrillMole(), a = b.yaw + (k - 1) * .9, p = b.pos.clone().add(new V3(-Math.sin(a) * 3, 0, -Math.cos(a) * 3)); p.y = groundY(b, p.x, p.z, p.y + 2);
+  m.g.position.copy(p); scene.add(m.g); baronDust(p, 8);
+  MINIONS.push({ kind: 'mole', minion: true, D: { hp: 60, name: 'Drill Mole', reward: 0 }, m, hp: 60, pos: p, yaw: a, zone: b.zone, t: 0, bite: 0, flash: 0, state: 'chase', dead: 0, scale: 1 });
+}
+function updateBaronStuff(dt){
+  for (let i = MINIONS.length; i--;){
+    const n = MINIONS[i], tp = player.pos, l = Math.hypot(tp.x - n.pos.x, tp.z - n.pos.z); n.t += dt; n.bite -= dt; n.flash = Math.max(0, n.flash - dt);
+    n.m.g.visible = n.zone === state.zone;
+    if (l > 1.3){ _bsV.set(tp.x - n.pos.x, 0, tp.z - n.pos.z).multiplyScalar(1 / l); n.pos.addScaledVector(_bsV, Math.min(l - 1.2, 5.2 * dt)); n.yaw = Math.atan2(_bsV.x, _bsV.z) + Math.PI; collideWorld(n.zone, n.pos, .4); }
+    else if (n.bite <= 0 && n.zone === state.zone){ n.bite = 1.1; hurt(8); SFX.chomp && SFX.chomp(); }
+    { const gy = groundAt(n.zone, n.pos.x, n.pos.z, n.pos.y + 1); if (isFinite(gy)) n.pos.y = lerp(n.pos.y, gy, Math.min(1, dt * 10)); }
+    n.m.g.position.copy(n.pos); n.m.g.position.y += Math.abs(Math.sin(n.t * 14)) * .08; n.m.g.rotation.y = n.yaw; n.m.drill.rotation.y += dt * 30;
+    if (n.flash > 0) n.m.g.position.x += mr(-.04, .04);
+    if (!BOSSES.some(b => b.kind === 'baron' && !b.dead)) killMinion(n);
+  }
+  for (let i = DBOMBS.length; i--;){
+    const p = DBOMBS[i]; p.t += dt;
+    if (!p.landed){ p.v.y -= 18 * dt; p.g.position.addScaledVector(p.v, dt); p.g.rotation.z += dt * 8; const gy0 = groundAt(p.zone, p.g.position.x, p.g.position.z, p.g.position.y + .5), gy = isFinite(gy0) ? gy0 : -1e9; if (p.g.position.y < gy + .2 || p.t > 4){ p.g.position.y = gy + .2; p.landed = true; p.g.rotation.set(0, mr(0, 6), 0); SFX.thunk(); const r = mk(new THREE.RingGeometry(2.6, 3, 24), new THREE.MeshBasicMaterial({ color: 0xff3a1a, transparent: true, opacity: .6, side: THREE.DoubleSide }), scene, p.g.position.x, gy + .05, p.g.position.z); r.rotation.x = -Math.PI / 2; p.ring = r; } }
+    else { p.fuse -= dt; p.light.visible = Math.sin(p.t * (30 - p.fuse * 14)) > 0; if (p.ring) p.ring.material.opacity = .3 + Math.sin(p.t * 20) * .3;
+      if (p.fuse <= 0){ const at = p.g.position.clone(); scene.remove(p.g); if (p.ring) scene.remove(p.ring); DBOMBS.splice(i, 1); SFX.boom && SFX.boom(); baronDust(at, 16, 0x4a3a2e); chips(at, 14, 0x5a4a3a); for (let k = 0; k < 10; k++) spawnPart(PGEO.ember, glowM(0xff8a2a, 1.4), at.clone(), new V3(mr(-5, 5), mr(3, 8), mr(-5, 5)), .7, { g: 12 });
+        if (p.zone === state.zone && at.distanceTo(player.pos) < 3.2){ hurt(22); _bsV.subVectors(player.pos, at).setY(0).normalize(); player.vel.addScaledVector(_bsV, 9).add(new V3(0, 7, 0)); player.onGround = false; player.tumble = .5; }
+        if (at.distanceTo(camera.position) < 25) player.shake = Math.max(player.shake, .35); } }
+  }
+  for (let i = CRACKS.length; i--;){ const c = CRACKS[i]; c.t += dt; c.ring.material.opacity = .4 + Math.sin(c.t * 22) * .4; c.ring.scale.setScalar(1 + Math.sin(c.t * 22) * .03); if (c.t > c.life){ scene.remove(c.g); CRACKS.splice(i, 1); } }
+}
+
+// ============================================================ THE FORGE (Pebble Creek): melt ore in the big pot, pour it into a mould and hammer
+// it into a weapon. How well you work the bellows, the pour and the hammer decides how good the weapon comes out.
+const FORGE = { x: 15, z: -12 };
+const METALS = {
+  copper: { name: 'Copper', mult: 1, band: [.40, .58], col: 0xd9772b, css: '#e07a2e', hard: 1 },
+  iron: { name: 'Iron', mult: 1.4, band: [.55, .70], col: 0xa4aab2, css: '#c4cad2', hard: 1.25 },
+  steel: { name: 'Steel', mult: 1.9, band: [.68, .80], col: 0xd2ecff, css: '#9fd8ff', hard: 1.5 },
+  gold: { name: 'Gold', mult: 2.4, band: [.34, .45], col: 0xffcf4a, css: '#ffcf4a', hard: 1.7 },
+};
+const BLUEPRINTS = {
+  sword: { name: 'Sword', need: 3, dmg: 70, dur: .5, note: 'Quick slashes' },
+  axe: { name: 'Battle Axe', need: 4, dmg: 95, dur: .64, note: 'A heavy chop' },
+  hammer: { name: 'War Hammer', need: 5, dmg: 135, dur: .95, note: 'Slow, hits hardest' },
+};
+const FORGE_GRADES = [[.8, 'Masterwork', '#ffcf4a'], [.6, 'Fine', '#9fe870'], [.35, 'Sturdy', '#cfd6de'], [0, 'Crude', '#c89a7a']];
+const forgeGrade = q => FORGE_GRADES.find(g => q >= g[0]);
+state.forged = state.forged || []; state.fsel = state.fsel || 0;
+const curForged = () => state.forged[clamp(state.fsel | 0, 0, Math.max(0, state.forged.length - 1))];
+
+// ---------------------------------------------------------------- the weapons themselves (handle down at the origin, the business end forward, like the pick)
+function weaponModel(w){
+  const g = new THREE.Group(), mt = METALS[w.metal] || METALS.iron;
+  const metal = new THREE.MeshLambertMaterial({ color: mt.col, emissive: w.metal === 'gold' ? 0x3a2800 : 0x0c1014, flatShading: true });
+  const edge = new THREE.MeshLambertMaterial({ color: new THREE.Color(mt.col).lerp(new THREE.Color(0xffffff), .45), emissive: 0x101418, flatShading: true });
+  const wood = M(0x5a3a22), leather = M(0x3a2416), brass = M(0xc89a3a);
+  if (w.type === 'sword'){
+    mk(new THREE.CylinderGeometry(.03, .032, .24, 7), leather, g, 0, .12, 0);
+    mk(new THREE.SphereGeometry(.045, 8, 6), brass, g, 0, -.01, 0);
+    mk(new THREE.BoxGeometry(.05, .05, .3), brass, g, 0, .26, 0);
+    mk(new THREE.BoxGeometry(.022, .66, .085), metal, g, 0, .61, 0);
+    mk(new THREE.BoxGeometry(.026, .66, .012), edge, g, 0, .61, .045);
+    const tip = mk(new THREE.ConeGeometry(.06, .16, 4), metal, g, 0, 1.02, 0); tip.scale.set(.35, 1, 1);
+  } else if (w.type === 'axe'){
+    mk(new THREE.CylinderGeometry(.03, .035, .92, 7), wood, g, 0, .46, 0);
+    for (let k = 0; k < 3; k++) mk(new THREE.CylinderGeometry(.037, .037, .05, 7), leather, g, 0, .1 + k * .07, 0);
+    mk(new THREE.BoxGeometry(.09, .2, .12), metal, g, 0, .84, .02);
+    const bl = mk(new THREE.CylinderGeometry(.2, .2, .03, 12, 1, false, -Math.PI / 2 + .5, Math.PI - 1), metal, g, 0, .84, .1); bl.rotation.z = Math.PI / 2; bl.rotation.y = Math.PI / 2;
+    mk(new THREE.BoxGeometry(.034, .3, .02), edge, g, 0, .84, .29);
+    const sp = mk(new THREE.ConeGeometry(.045, .2, 4), metal, g, 0, .84, -.13); sp.rotation.x = -Math.PI / 2;
+  } else {
+    mk(new THREE.CylinderGeometry(.034, .04, .88, 7), wood, g, 0, .44, 0);
+    for (let k = 0; k < 3; k++) mk(new THREE.CylinderGeometry(.042, .042, .05, 7), leather, g, 0, .1 + k * .07, 0);
+    mk(new THREE.BoxGeometry(.2, .2, .4), metal, g, 0, .86, 0);
+    for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.22, .22, .04), edge, g, 0, .86, s * .21);
+    mk(new THREE.BoxGeometry(.22, .04, .42), brass, g, 0, .97, 0);
+  }
+  if (w.q >= .8) mk(new THREE.OctahedronGeometry(.035, 0), glowM(0x7af0ff, 1.2), g, 0, w.type === 'sword' ? .26 : .7, .07);
+  return g;
+}
+REST.forged = REST.pick; SWINGS.forged = SWINGS.pick;
+vm.tools.forged = new THREE.Group(); vm.tools.forged.visible = false; vm.right.add(vm.tools.forged);
+function rebuildForgedVM(){
+  const t = vm.tools.forged; while (t.children.length) t.remove(t.children[0]);
+  const w = curForged(); if (!w) return;
+  const m = weaponModel(w); m.traverse(o => o.castShadow = false); m.position.y = -.12; m.scale.setScalar(w.type === 'sword' ? .66 : .62); t.add(m);
+}
+
+// ---------------------------------------------------------------- the forge in Pebble Creek
+const FORGE_W = (() => {
+  const g = new THREE.Group(), rot = Math.atan2(FIRE.x - FORGE.x, FIRE.z - FORGE.z);
+  const brick = [M(0x7a6458), M(0x6a564a), M(0x86705f)], iron = MS(0x2e2c2a, { metalness: .7, roughness: .55 }), ironL = MS(0x4a4640, { metalness: .7, roughness: .5 });
+  // the furnace: a round stone base with a glowing firebox
+  const base = mk(lowpoly(new THREE.CylinderGeometry(1.55, 1.85, 1.5, 12, 2), .05), brick[0], g, 0, .75, 0);
+  for (let k = 0; k < 14; k++){ const a = k / 14 * 6.28; mk(new THREE.BoxGeometry(.5, .22, .14), pick(brick), g, Math.sin(a) * 1.82, .2 + (k % 3) * .45, Math.cos(a) * 1.82).rotation.y = a; }
+  const fireBox = mk(new THREE.BoxGeometry(.9, .6, .1), glowM(0xff6a1a, 1.4), g, 0, .55, 1.62); void fireBox;
+  mk(new THREE.BoxGeometry(1.15, .14, .3), ironL, g, 0, .92, 1.6);
+  // the giant pot
+  const pts = []; for (let i = 0; i <= 12; i++){ const t = i / 12; pts.push(new THREE.Vector2(.55 + Math.sin(t * Math.PI * .75) * .95 + t * .2, t * 1.5)); }
+  const pot = mk(new THREE.LatheGeometry(pts, 18), MS(0x2a2826, { metalness: .6, roughness: .6, side: THREE.DoubleSide }), g, 0, 1.45, 0);
+  mk(new THREE.TorusGeometry(1.48, .1, 6, 22), ironL, g, 0, 2.95, 0).rotation.x = Math.PI / 2;
+  for (let k = 0; k < 3; k++) mk(new THREE.TorusGeometry(1.42 - k * .02, .05, 5, 22), ironL, g, 0, 1.9 + k * .35, 0).rotation.x = Math.PI / 2;
+  const melt = mk(new THREE.CircleGeometry(1.38, 20), glowM(0xff8a20, 1.5), g, 0, 2.7, 0); melt.rotation.x = -Math.PI / 2;
+  const crust = []; for (let k = 0; k < 7; k++){ const c = mk(new THREE.DodecahedronGeometry(mr(.1, .2), 0), M(0x3a2a22), g, mr(-.9, .9), 2.72, mr(-.9, .9)); c.scale.y = .4; crust.push(c); }
+  // spout and two handles, and the chain hoist it hangs from
+  const sp = mk(new THREE.CylinderGeometry(.12, .2, .6, 8, 1, true), iron, g, 0, 2.8, 1.55); sp.rotation.x = 1.2;
+  for (const s of [-1, 1]){ const h = mk(new THREE.TorusGeometry(.25, .05, 5, 10, Math.PI), ironL, g, s * 1.6, 2.6, 0); h.rotation.y = Math.PI / 2; }
+  for (const s of [-1, 1]){ const post = mk(new THREE.BoxGeometry(.22, 4.6, .22), M(0x5a3a22), g, s * 2.2, 2.3, -.3); void post; }
+  mk(new THREE.BoxGeometry(4.8, .26, .3), M(0x5a3a22), g, 0, 4.6, -.3);
+  for (let k = 0; k < 6; k++) mk(new THREE.TorusGeometry(.07, .022, 4, 8), ironL, g, 0, 4.4 - k * .14, -.3).rotation.y = k % 2 ? Math.PI / 2 : 0;
+  // the chimney behind, with a hood
+  mk(lowpoly(new THREE.BoxGeometry(1.1, 5.4, 1.1), .03), brick[1], g, 0, 2.7, -2.1);
+  mk(new THREE.CylinderGeometry(.55, .45, .4, 4), brick[2], g, 0, 5.55, -2.1).rotation.y = Math.PI / 4;
+  // the bellows
+  const bel = new THREE.Group(); bel.position.set(-2.15, .7, .6); bel.rotation.y = -.6; g.add(bel);
+  const bTop = mk(new THREE.BoxGeometry(.7, .06, 1.1), M(0x6a4a2c), bel, 0, .28, 0), bBot = mk(new THREE.BoxGeometry(.7, .06, 1.1), M(0x6a4a2c), bel, 0, -.1, 0); void bBot;
+  const bag = mk(new THREE.BoxGeometry(.6, .34, .95), M(0x4a2e1c), bel, 0, .09, 0);
+  const noz = mk(new THREE.CylinderGeometry(.04, .07, .6, 6), ironL, bel, 0, .09, .75); noz.rotation.x = Math.PI / 2;
+  mk(new THREE.CylinderGeometry(.03, .03, .5, 6), M(0x5a3a22), bel, 0, .3, -.75).rotation.x = Math.PI / 2;
+  // the anvil on its stump, the quench barrel and the coal heap
+  const anv = new THREE.Group(); anv.position.set(2.7, 0, 1.4); anv.rotation.y = .4; g.add(anv);
+  mk(new THREE.CylinderGeometry(.42, .48, .7, 10), M(0x6e4a2c), anv, 0, .35, 0);
+  mk(new THREE.BoxGeometry(.4, .2, .3), iron, anv, 0, .8, 0); mk(new THREE.BoxGeometry(.3, .14, .22), iron, anv, 0, .96, 0);
+  mk(new THREE.BoxGeometry(.48, .14, .8), iron, anv, 0, 1.1, 0);
+  const horn = mk(new THREE.ConeGeometry(.12, .45, 8), iron, anv, 0, 1.1, .6); horn.rotation.x = Math.PI / 2;
+  const tongs = mk(new THREE.BoxGeometry(.04, .03, .7), ironL, anv, .15, 1.19, -.1); tongs.rotation.y = .3;
+  const sm = mk(new THREE.BoxGeometry(.14, .14, .26), iron, anv, -.1, 1.25, .1); mk(new THREE.CylinderGeometry(.025, .025, .5, 5), M(0x5a3a22), anv, -.1, 1.25, -.2).rotation.x = Math.PI / 2; void sm;
+  const bar = new THREE.Group(); bar.position.set(-2.6, 0, 1.5); g.add(bar);
+  mk(new THREE.CylinderGeometry(.42, .38, .8, 12), M(0x6a4a2c), bar, 0, .4, 0); for (const y of [.15, .65]) mk(new THREE.TorusGeometry(.42, .03, 4, 14), ironL, bar, 0, y, 0).rotation.x = Math.PI / 2;
+  mk(new THREE.CircleGeometry(.38, 12), new THREE.MeshLambertMaterial({ color: 0x2a4a58, emissive: 0x081418 }), bar, 0, .76, 0).rotation.x = -Math.PI / 2;
+  for (let k = 0; k < 16; k++){ const c = mk(new THREE.DodecahedronGeometry(mr(.12, .22), 0), M(0x1c1d21), g, -2.4 + mr(-.5, .5), mr(.05, .3), -1.3 + mr(-.4, .4)); c.rotation.set(mr(0, 6), mr(0, 6), 0); }
+  // the weapon rack: the weapons you've made hang here
+  const rack = new THREE.Group(); rack.position.set(2.6, 0, -1.4); rack.rotation.y = -.5; g.add(rack);
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.12, 1.9, .12), M(0x5a3a22), rack, s * 1, .95, 0);
+  for (const y of [.5, 1.6]) mk(new THREE.BoxGeometry(2.2, .1, .12), M(0x5a3a22), rack, 0, y, 0);
+  const shown = new THREE.Group(); rack.add(shown);
+  // a sign
+  const tex = canvasTex(256, 96, (c, w, h) => { drawPlanks(c, w, h, '#8a5a34', 2); c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = "bold 44px 'Lilita One', Nunito, sans-serif"; c.fillStyle = '#ffd27a'; c.strokeStyle = '#2a1408'; c.lineWidth = 6; c.strokeText('THE FORGE', w / 2, h / 2 + 2); c.fillText('THE FORGE', w / 2, h / 2 + 2); });
+  const sign = mk(new THREE.PlaneGeometry(2.2, .8), new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }), g, 0, 4.15, -.12); void sign;
+  placeGroup(g, FORGE.x, FORGE.z, rot);
+  addCircle(FORGE.x, FORGE.z, 1.95); const wp = (lx, lz) => l2w(FORGE.x, FORGE.z, rot, lx, lz);
+  { const [x, z] = wp(2.7, 1.4); addCircle(x, z, .5); } { const [x, z] = wp(-2.6, 1.5); addCircle(x, z, .45); } { const [x, z] = wp(0, -2.1); addCircle(x, z, .8); }
+  { const [x, z] = wp(-2.2, -.3); addCircle(x, z, .2); } { const [x, z] = wp(2.2, -.3); addCircle(x, z, .2); }
+  surfaceHit.push(g);
+  // the warm glow, flickering
+  const lp = new V3(...wp(0, 1.9)); lp.y = terrainH(lp.x, lp.z) + 1.6;
+  const lamp = addLamp(lp, [0], { c: 0xff8a3a, i: 7, d: 14, fl: .35 }); void lamp;
+  // what you use: the furnace itself
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 3.2, 10), new THREE.MeshBasicMaterial({ visible: false })); hit.position.set(0, 1.6, 0); g.add(hit);
+  hit.userData.interact = { prompt: () => '<b>[E]</b> Use the Forge', use: () => openForge() };
+  INTER[0].push(hit);
+  // and the bell beside it: ring it to call out the Drill Baron
+  const bell = new THREE.Group(); bell.position.set(-3.6, 0, -1.6); g.add(bell);
+  mk(new THREE.BoxGeometry(.16, 2.6, .16), M(0x5a3a22), bell, 0, 1.3, 0); mk(new THREE.BoxGeometry(.9, .14, .14), M(0x5a3a22), bell, .35, 2.55, 0);
+  const bl = []; for (let i = 0; i <= 8; i++){ const t = i / 8; bl.push(new THREE.Vector2(.08 + t * t * .26, .45 - t * .45)); }
+  const bellM = mk(new THREE.LatheGeometry(bl, 12), MS(0xb8862a, { metalness: .85, roughness: .3, side: THREE.DoubleSide }), bell, .7, 2.0, 0);
+  const plank = canvasTex(256, 128, (c, w, h) => { drawPlanks(c, w, h, '#9a6a40', 3); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#2a1408'; c.font = "bold 30px 'Lilita One', Nunito, sans-serif"; c.fillText('RING TO CHALLENGE', w / 2, h / 2 - 22); c.fillStyle = '#7a1a10'; c.font = "bold 38px 'Lilita One', Nunito, sans-serif"; c.fillText('THE DRILL BARON', w / 2, h / 2 + 22); });
+  mk(new THREE.PlaneGeometry(1.1, .55), new THREE.MeshLambertMaterial({ map: plank, side: THREE.DoubleSide }), bell, 0, 1.35, .1);
+  { const [x, z] = wp(-3.6, -1.6); addCircle(x, z, .25); }
+  const bhit = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.8, .8), new THREE.MeshBasicMaterial({ visible: false })); bhit.position.set(.3, 1.4, 0); bell.add(bhit);
+  bhit.userData.interact = { prompt: () => BOSSES.some(b => b.kind === 'baron' && !b.dead) ? 'The Drill Baron is already here!' : '<b>[E]</b> Ring the bell: challenge <b>the Drill Baron</b>', use: () => ringBaronBell() };
+  INTER[0].push(bhit);
+  return { g, rot, melt, crust, bag, bTop, shown, bellM, lp, t: 0, puff: 0, swing: 0 };
+})();
+function ringBaronBell(){
+  if (BOSSES.some(b => b.kind === 'baron')) { SFX.nope(); return; }
+  FORGE_W.swing = 1; SFX.ding && SFX.ding(); SFX.clang && SFX.clang(); player.shake = .2;
+  toast('The ground starts to rumble...');
+  setTimeout(() => { SFX.rumble && SFX.rumble(); player.shake = .5; }, 900);
+  setTimeout(() => spawnBoss('baron'), 2200);
+}
+function refreshForgeRack(){
+  const s = FORGE_W.shown; while (s.children.length) s.remove(s.children[0]);
+  state.forged.slice(-4).forEach((w, i) => { const m = weaponModel(w); m.position.set(-.75 + i * .5, .45, .1); m.scale.setScalar(1.1); s.add(m); });
+}
+function updateForgeWorld(dt){
+  const F = FORGE_W; F.t += dt;
+  F.melt.material.emissiveIntensity = 1.3 + Math.sin(F.t * 3) * .2 + Math.sin(F.t * 7.3) * .1;
+  F.crust.forEach((c, i) => { c.position.x += Math.sin(F.t * .4 + i) * .0015; c.position.z += Math.cos(F.t * .35 + i * 2) * .0015; });
+  const pump = (Math.sin(F.t * 1.3) + 1) / 2; F.bag.scale.y = .6 + pump * .5; F.bTop.position.y = .14 + pump * .17;
+  if (F.swing > 0){ F.swing = Math.max(0, F.swing - dt * .5); F.bellM.rotation.z = Math.sin(F.t * 14) * F.swing * .6; }
+  if (state.zone === 0 && player.pos.distanceTo(F.lp) < 60){ F.puff -= dt; if (F.puff < 0){ F.puff = .35; const [x, z] = l2w(FORGE.x, FORGE.z, F.rot, mr(-.2, .2), -2.1); spawnPart(PGEO.dust, M(0x5a5450, { transparent: true, opacity: .45 }), new V3(x, terrainH(x, z) + 5.8, z), new V3(mr(-.3, .3), mr(1.2, 1.8), mr(-.3, .3)), 3, { g: -.2, grow: 3 }); } }
+}
+
+// ---------------------------------------------------------------- the forge screen
+(() => {
+  const css = document.createElement('style');
+  css.textContent = `#forge{position:fixed;inset:0;z-index:60;background:rgba(14,8,4,.72);display:flex;align-items:center;justify-content:center;font-family:Nunito,sans-serif;color:#f4e6cc}
+#forge[hidden]{display:none}
+#forge .fw{width:min(900px,94vw);max-height:92vh;overflow:auto;background:linear-gradient(#3a2416,#24160c);border:3px solid #8a5a2c;border-radius:16px;box-shadow:0 20px 60px #000a;padding:18px 22px}
+#forge h2{margin:0 0 4px;font:34px 'Lilita One',Nunito,sans-serif;color:#ffcf6a;letter-spacing:1px}
+#forge .sub{opacity:.8;margin-bottom:14px}
+#forge .cols{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
+#forge h3{margin:6px 0 8px;font:20px 'Lilita One',Nunito,sans-serif;color:#ffdca0}
+#forge .bp{display:flex;gap:8px;margin-bottom:10px}
+#forge .card{flex:1;color:#f4e6cc;background:#1a0f08;border:2px solid #5a3a20;border-radius:10px;padding:8px;cursor:pointer;text-align:center}
+#forge .card.on{border-color:#ffcf6a;background:#3a2410}
+#forge .card b{display:block;font-size:16px;color:#ffdca0}#forge .card small{opacity:.75}
+#forge .mt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+#forge .mbtn{background:#1a0f08;border:2px solid #5a3a20;border-radius:10px;padding:8px;cursor:pointer;color:#f4e6cc;font:inherit;text-align:left}
+#forge .mbtn.on{border-color:#ffcf6a;background:#3a2410}#forge .mbtn:disabled{opacity:.4;cursor:default}
+#forge button.go{background:#e8902a;border:0;border-radius:10px;color:#2a1408;font:22px 'Lilita One',Nunito,sans-serif;padding:10px 18px;cursor:pointer}
+#forge button.go:disabled{background:#6a5040;color:#3a2a20;cursor:default}
+#forge button.lo{background:#4a3020;border:2px solid #8a5a2c;border-radius:8px;color:#f4e6cc;font:inherit;padding:4px 10px;cursor:pointer}
+#forge .wl{display:flex;flex-direction:column;gap:6px}
+#forge .wi{display:flex;align-items:center;gap:8px;background:#1a0f08;border:2px solid #5a3a20;border-radius:10px;padding:6px 8px}
+#forge .wi.on{border-color:#ffcf6a}#forge .wi div{flex:1}#forge .wi small{opacity:.75}
+#forge canvas{width:100%;border-radius:10px;background:#140a05;display:block;cursor:pointer;touch-action:none}
+#forge .tip{margin:10px 0 2px;text-align:center;font-size:18px}
+#forge .row{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:12px}
+#forge .coal{opacity:.85;font-size:14px}`;
+  document.head.appendChild(css);
+  const el = document.createElement('div'); el.id = 'forge'; el.hidden = true; el.innerHTML = '<div class="fw"></div>'; document.body.appendChild(el);
+})();
+const FG = { open: false, bp: 'sword', metal: null, coal: 0, stage: 'menu', raf: 0 };
+function satchelCount(ore){ return state.satchel.filter(o => o.ore === ore).length; }
+function openForge(){
+  if (FG.open) return; FG.open = true; FG.stage = 'menu'; menuOpen = true; state.swing = null;
+  document.exitPointerLock && document.exitPointerLock(); $('forge').hidden = false; SFX.click(); forgeMenu();
+}
+function closeForge(){
+  if (!FG.open) return; if (FG.run && !FG.run.done) forgeRefund();
+  FG.open = false; cancelAnimationFrame(FG.raf); FG.run = null; $('forge').hidden = true; menuOpen = false; updateHUD(); if (started) requestLock();
+}
+document.addEventListener('keydown', e => { if (!FG.open) return; if (e.code === 'Escape' || (e.code === 'KeyE' && FG.stage === 'menu')){ e.preventDefault(); closeForge(); } if (e.code === 'Space'){ e.preventDefault(); if (!e.repeat) forgeDown(); } }, true);
+document.addEventListener('keyup', e => { if (FG.open && e.code === 'Space') forgeUp(); }, true);
+function forgeMenu(){
+  FG.stage = 'menu'; const W = $('forge').firstChild, bp = BLUEPRINTS[FG.bp];
+  const metals = Object.keys(METALS).map(k => { const n = satchelCount(k); return `<button class="mbtn ${FG.metal === k ? 'on' : ''}" data-m="${k}" ${n ? '' : 'disabled'}><b style="color:${METALS[k].css}">${METALS[k].name}</b> <small>x${n} in satchel · ${METALS[k].mult}x damage</small></button>`; }).join('');
+  const coalN = satchelCount('coal'), can = FG.metal && satchelCount(FG.metal) >= bp.need;
+  const list = state.forged.length ? state.forged.map((w, i) => { const gr = forgeGrade(w.q); return `<div class="wi ${i === state.fsel && state.tool === 'forged' ? 'on' : ''}"><div><b style="color:${gr[2]}">${w.name}</b><br><small>${w.dmg} damage · quality ${Math.round(w.q * 100)}%</small></div><button class="lo" data-eq="${i}">${i === state.fsel && state.tool === 'forged' ? 'Held' : 'Equip'}</button><button class="lo" data-sc="${i}" title="Melt it down for scrap">$${scrapValue(w)}</button></div>`; }).join('') : '<small style="opacity:.7">Nothing made yet. Weapons you forge hang on the rack and go in your hotbar.</small>';
+  W.innerHTML = `<h2>The Forge</h2><div class="sub">Melt ore from your satchel in the big pot, pour it into a mould and hammer it into a weapon. The better you work it, the harder it hits.</div>
+  <div class="cols"><div><h3>1. Pick what to make</h3><div class="bp">${Object.entries(BLUEPRINTS).map(([k, b]) => `<div class="card ${FG.bp === k ? 'on' : ''}" data-bp="${k}"><b>${b.name}</b><small>${b.note}<br>${b.need} ore · ${b.dmg} base dmg</small></div>`).join('')}</div>
+  <h3>2. Pick the metal <small style="font:14px Nunito;opacity:.7">(needs ${bp.need} chunks)</small></h3><div class="mt">${metals}</div>
+  <div class="coal">Coal in the furnace: <b>${Math.min(coalN, 2)}</b> of your ${coalN} (each makes the heat easier to hold; it gets used up)</div>
+  <div class="row"><button class="lo" id="fg-x">Leave [Esc]</button><button class="go" id="fg-go" ${can ? '' : 'disabled'}>Fire it up</button></div></div>
+  <div><h3>Your weapons</h3><div class="wl">${list}</div></div></div>`;
+  W.querySelectorAll('[data-bp]').forEach(b => b.onclick = () => { FG.bp = b.dataset.bp; SFX.click(); forgeMenu(); });
+  W.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { FG.metal = b.dataset.m; SFX.click(); forgeMenu(); });
+  W.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { equipForged(+b.dataset.eq); forgeMenu(); });
+  W.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { scrapForged(+b.dataset.sc); forgeMenu(); });
+  $('fg-x').onclick = closeForge; $('fg-go').onclick = () => can && forgeStart();
+}
+const scrapValue = w => Math.round(BLUEPRINTS[w.type].need * ({ copper: 15, iron: 35, steel: 80, gold: 250 }[w.metal] || 20) * .6);
+function equipForged(i){ state.fsel = i; rebuildForgedVM(); state.tool = ''; selectTool('forged'); SFX.clang && SFX.clang(); saveGame(true); }
+function scrapForged(i){ const w = state.forged[i]; if (!w) return; addMoney(scrapValue(w)); SFX.coin(); state.forged.splice(i, 1); if (state.fsel >= state.forged.length) state.fsel = Math.max(0, state.forged.length - 1); if (!state.forged.length && state.tool === 'forged') state.tool = 'hand'; rebuildForgedVM(); refreshForgeRack(); updateHUD(); saveGame(true); }
+// take the ore out of the satchel (the best chunks first) and a little coal
+function forgeStart(){
+  const bp = BLUEPRINTS[FG.bp], mine = state.satchel.filter(o => o.ore === FG.metal).sort((a, b) => (b.q ?? 1) - (a.q ?? 1)).slice(0, bp.need), coal = state.satchel.filter(o => o.ore === 'coal').slice(0, 2);
+  state.satchel = state.satchel.filter(o => !mine.includes(o) && !coal.includes(o)); updateHUD();
+  const oq = mine.reduce((a, o) => a + (o.q ?? 1), 0) / mine.length;
+  FG.run = { bp: FG.bp, metal: FG.metal, taken: [...mine, ...coal], coal: coal.length, oq, stage: 'smelt', temp: .1, prog: 0, burn: 0, t: 0, s: [0, 0, 0], fill: 0, pouring: false, pourT: 0, strikes: [], cur: 0, dir: 1, hold: false, fx: [], msgT: 0, msg: '' };
+  const W = $('forge').firstChild;
+  W.innerHTML = `<h2 id="fg-h">Smelting ${METALS[FG.metal].name}</h2><canvas id="fg-c" width="860" height="400"></canvas><div class="tip" id="fg-tip"></div><div class="row"><button class="lo" id="fg-x2">Stop (get your ore back) [Esc]</button><small style="opacity:.7">Hold the mouse button or Space</small></div>`;
+  const c = $('fg-c'); c.onmousedown = e => { e.preventDefault(); forgeDown(); }; c.onmouseup = forgeUp; c.onmouseleave = forgeUp;
+  c.ontouchstart = e => { e.preventDefault(); forgeDown(); }; c.ontouchend = forgeUp;
+  $('fg-x2').onclick = closeForge;
+  SFX.erupt && SFX.erupt(.5); let last = performance.now();
+  const loop = now => { const dt = Math.min(.05, (now - last) / 1000); last = now; if (!FG.run) return; forgeTick(dt); forgeDraw(); FG.raf = requestAnimationFrame(loop); };
+  FG.raf = requestAnimationFrame(loop);
+}
+function forgeRefund(){ if (FG.run && FG.run.taken){ state.satchel.push(...FG.run.taken); FG.run.taken = null; updateHUD(); } }
+function forgeDown(){
+  const r = FG.run; if (!r || r.done) return; r.hold = true;
+  if (r.stage === 'hammer' && r.wait <= 0){
+    const M_ = METALS[r.metal], half = r.zone / 2, off = Math.abs(r.cur - .5), sc = clamp(1 - Math.max(0, off - half * .35) / (half * 2.2), 0, 1);
+    r.strikes.push(sc); r.wait = .35; r.flash = .25; r.hitAt = r.cur;
+    SFX.clang && SFX.clang(); if (sc > .85) SFX.ding && SFX.ding();
+    r.msg = sc > .85 ? 'Perfect!' : sc > .55 ? 'Good' : sc > .2 ? 'Off' : 'Miss!'; r.msgT = .7;
+    for (let k = 0; k < 14 + sc * 16; k++) r.fx.push({ x: 430, y: 255, vx: mr(-260, 260), vy: mr(-320, -60), t: mr(.3, .7) });
+    r.zone = Math.max(.08, r.zone * .9); r.speed *= 1.08; void M_;
+    if (r.strikes.length >= 5){ r.s[2] = r.strikes.reduce((a, b) => a + b, 0) / r.strikes.length; setTimeout(() => forgeFinish(), 700); r.wait = 99; }
+  }
+}
+function forgeUp(){ const r = FG.run; if (r) r.hold = false; }
+function forgeTick(dt){
+  const r = FG.run, M_ = METALS[r.metal]; r.t += dt; r.msgT = Math.max(0, r.msgT - dt);
+  for (let i = r.fx.length; i--;){ const p = r.fx[i]; p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; if (p.t <= 0) r.fx.splice(i, 1); }
+  if (r.stage === 'smelt'){
+    const [lo, hi] = M_.band, pad = r.coal * .025, up = (.5 + r.coal * .08) / M_.hard ** .3;
+    r.temp += (r.hold ? up : -.32) * dt + Math.sin(r.t * 2.3) * .03 * dt; r.temp = clamp(r.temp, 0, 1);
+    if (r.hold && Math.random() < dt * 6) SFX.hiss && SFX.hiss();
+    if (r.temp >= lo - pad && r.temp <= hi + pad){ r.prog += dt / 3.4; }
+    else if (r.temp > hi + pad){ r.prog += dt / 7; r.burn += dt; if (Math.random() < dt * 4){ r.msg = 'Too hot! It\'s burning'; r.msgT = .5; } }
+    if (r.prog >= 1){ r.s[0] = clamp(1 - r.burn / 2.2 - Math.max(0, r.t - 12) / 30, 0, 1); r.stage = 'pour'; r.t = 0; r.hold = false; r.msg = r.s[0] > .8 ? 'A clean melt!' : r.s[0] > .5 ? 'Melted' : 'Scorched...'; r.msgT = 1.2; SFX.bubble && SFX.bubble(); $('fg-h').textContent = 'Pour it into the mould'; }
+  } else if (r.stage === 'pour'){
+    if (r.hold && !r.poured){ r.pouring = true; r.fill += dt * .42; if (Math.random() < dt * 8) SFX.drip && SFX.drip(); }
+    else if (r.pouring){ r.pouring = false; r.poured = true; r.fill += .03; r.pourT = 0; }
+    if (r.fill > 1.25 && !r.poured){ r.pouring = false; r.poured = true; }
+    if (r.poured){ r.pourT += dt; if (r.pourT > .8 && r.stage === 'pour'){ r.s[1] = clamp(1 - Math.abs(r.fill - 1) * 3.2, 0, 1); r.msg = r.s[1] > .85 ? 'Right on the line!' : r.fill < 1 ? 'A bit short' : 'Spilled over'; r.msgT = 1.2; r.stage = 'hammer'; r.t = 0; r.cur = 0; r.dir = 1; r.zone = .26 / M_.hard ** .4; r.speed = .75 * M_.hard ** .5; r.wait = 1; $('fg-h').textContent = 'Hammer it into shape'; SFX.hiss && SFX.hiss(); } }
+  } else if (r.stage === 'hammer'){
+    r.wait -= dt; r.flash = Math.max(0, (r.flash || 0) - dt);
+    if (r.strikes.length < 5){ r.cur += r.dir * r.speed * dt; if (r.cur > 1){ r.cur = 1; r.dir = -1; } if (r.cur < 0){ r.cur = 0; r.dir = 1; } }
+  }
+  const tip = $('fg-tip'); if (tip) tip.innerHTML = r.stage === 'smelt' ? 'Hold to pump the bellows. Keep the heat in the <b style="color:#8fe86a">green</b> until the ore has all melted. Too hot burns it.' : r.stage === 'pour' ? (r.poured ? '...' : 'Hold to tip the pot. Let go when the metal reaches the <b style="color:#ffcf6a">gold line</b>.') : r.stage === 'hammer' ? `Click when the marker is in the <b style="color:#8fe86a">green</b>. Strike ${Math.min(5, r.strikes.length + 1)} of 5` : '';
+}
+function forgeDraw(){
+  const r = FG.run, c = $('fg-c'); if (!c) return; const g = c.getContext('2d'), W = c.width, H = c.height, M_ = METALS[r.metal], mc = M_.css, bp = r.bp;
+  g.clearRect(0, 0, W, H);
+  const bgr = g.createLinearGradient(0, 0, 0, H); bgr.addColorStop(0, '#24140a'); bgr.addColorStop(1, '#0e0703'); g.fillStyle = bgr; g.fillRect(0, 0, W, H);
+  const glow = (x, y, rad, col, a) => { const gg = g.createRadialGradient(x, y, 0, x, y, rad); gg.addColorStop(0, col); gg.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = a; g.fillStyle = gg; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); g.globalAlpha = 1; };
+  const hot = t => `hsl(${lerp(5, 48, t)},100%,${lerp(35, 70, t)}%)`;
+  if (r.stage === 'smelt'){
+    // the furnace and the pot, with the ore lumps sinking into the melt
+    glow(330, 300, 220, hot(r.temp), .35 + r.temp * .5);
+    g.fillStyle = '#5a4436'; g.fillRect(180, 280, 300, 110); g.fillStyle = hot(r.temp); g.fillRect(270, 320, 120, 50);
+    for (let k = 0; k < 6; k++){ g.fillStyle = `hsla(${20 + k * 6},100%,60%,${.5 + Math.sin(r.t * 9 + k) * .3})`; const fx = 280 + k * 18, fh = 20 + r.temp * 40 + Math.sin(r.t * 11 + k * 2) * 8; g.beginPath(); g.moveTo(fx, 330); g.quadraticCurveTo(fx + 8, 330 - fh, fx + 16, 330); g.fill(); }
+    g.fillStyle = '#2c2a28'; g.beginPath(); g.moveTo(190, 120); g.lineTo(470, 120); g.lineTo(440, 285); g.lineTo(220, 285); g.closePath(); g.fill();
+    g.strokeStyle = '#5a5650'; g.lineWidth = 8; g.stroke();
+    const lv = 160 + (1 - r.prog) * 40; g.fillStyle = r.prog > .02 ? hot(.55 + r.prog * .4) : '#2c2a28'; g.fillRect(205, lv, 250, 10 + r.prog * 20);
+    const lumps = BLUEPRINTS[bp].need + 3;
+    for (let k = 0; k < lumps; k++){ const sz = 34 * (1 - r.prog) * (1 - k / lumps * .3); if (sz < 2) continue; g.fillStyle = k % 3 === 0 && r.coal ? '#1c1d21' : mc; g.beginPath(); g.arc(230 + k * (200 / lumps) + Math.sin(k) * 10, lv - sz * .4 + Math.sin(r.t * 2 + k) * 2, sz * .6, 0, 7); g.fill(); g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 2; g.stroke(); }
+    // bellows
+    const squash = r.hold ? (Math.sin(r.t * 14) + 1) / 2 : 0; g.fillStyle = '#6a4a2c'; g.save(); g.translate(60, 300); g.fillRect(0, -30 + squash * 12, 110, 10); g.fillRect(0, 30, 110, 10); g.fillStyle = '#4a2e1c'; g.fillRect(6, -20 + squash * 12, 98, 50 - squash * 12); g.fillStyle = '#4a4640'; g.fillRect(110, 5, 70, 10); g.restore();
+    // the thermometer
+    const tx = 560, ty = 40, th = 320; g.fillStyle = '#1a0f08'; g.fillRect(tx, ty, 60, th); const [lo, hi] = M_.band, pad = r.coal * .025;
+    g.fillStyle = 'rgba(143,232,106,.35)'; g.fillRect(tx, ty + th * (1 - hi - pad), 60, th * (hi - lo + pad * 2)); g.strokeStyle = '#8fe86a'; g.lineWidth = 2; g.strokeRect(tx, ty + th * (1 - hi - pad), 60, th * (hi - lo + pad * 2));
+    g.fillStyle = hot(r.temp); g.fillRect(tx + 18, ty + th * (1 - r.temp), 24, th * r.temp);
+    g.fillStyle = '#fff'; g.fillRect(tx - 8, ty + th * (1 - r.temp) - 2, 76, 4);
+    g.fillStyle = '#f4e6cc'; g.font = "18px 'Lilita One',Nunito"; g.textAlign = 'center'; g.fillText('HEAT', tx + 30, ty - 12);
+    // the melt bar
+    g.fillStyle = '#1a0f08'; g.fillRect(660, 340, 170, 20); g.fillStyle = mc; g.fillRect(660, 340, 170 * Math.min(1, r.prog), 20); g.fillStyle = '#f4e6cc'; g.fillText('MELTED', 745, 330);
+    if (r.burn > 0){ g.fillStyle = '#ff7a5a'; g.fillText(`Burnt: ${Math.round(r.burn * 10) / 10}s`, 745, 290); }
+  } else if (r.stage === 'pour' || r.stage === 'hammer'){
+    // the mould (pour) or the anvil (hammer): the weapon's shape in both
+    const shape = (x, y, s) => { g.beginPath();
+      if (bp === 'sword'){ g.moveTo(x, y - 6 * s); g.lineTo(x + 230 * s, y - 6 * s); g.lineTo(x + 260 * s, y); g.lineTo(x + 230 * s, y + 6 * s); g.lineTo(x, y + 6 * s); g.rect(x - 14 * s, y - 22 * s, 12 * s, 44 * s); g.rect(x - 70 * s, y - 5 * s, 56 * s, 10 * s); }
+      else if (bp === 'axe'){ g.rect(x - 90 * s, y - 6 * s, 270 * s, 12 * s); g.moveTo(x + 140 * s, y - 8 * s); g.lineTo(x + 190 * s, y - 60 * s); g.lineTo(x + 205 * s, y); g.lineTo(x + 190 * s, y + 60 * s); g.lineTo(x + 140 * s, y + 8 * s); }
+      else { g.rect(x - 90 * s, y - 6 * s, 250 * s, 12 * s); g.rect(x + 150 * s, y - 40 * s, 60 * s, 80 * s); }
+      g.closePath(); };
+    if (r.stage === 'pour'){
+      // the mould: a sand tray with the shape cut in it, filling from the left
+      g.fillStyle = '#8a7050'; g.fillRect(230, 260, 470, 110); g.fillStyle = '#5a4430'; shape(330, 315, 1); g.fill();
+      const [eL, eR] = { sword: [-70, 262], axe: [-90, 206], hammer: [-90, 211] }[bp], x0 = 330 + eL, x1 = 330 + eR;
+      g.save(); shape(330, 315, 1); g.clip(); g.fillStyle = hot(.8); g.fillRect(x0, 250, (x1 - x0) * Math.min(1, r.fill), 130); g.restore();
+      g.strokeStyle = '#ffcf6a'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.moveTo(x1 + 2, 250); g.lineTo(x1 + 2, 380); g.stroke(); g.setLineDash([]);
+      if (r.fill > 1) { g.fillStyle = hot(.7); g.beginPath(); g.ellipse(x1 + 6, 320, 10 + (r.fill - 1) * 140, 7 + (r.fill - 1) * 30, 0, 0, 7); g.fill(); }
+      // the pot, tipping
+      const tilt = r.pouring ? .9 : r.poured ? .2 : .1; g.save(); g.translate(250, 150); g.rotate(tilt); g.fillStyle = '#2c2a28'; g.fillRect(-70, -60, 140, 110); g.fillStyle = hot(.75); g.fillRect(-60, -50, 120, 14); g.fillStyle = '#4a4640'; g.fillRect(60, -66, 40, 14); g.restore();
+      if (r.pouring){ g.strokeStyle = hot(.85); g.lineWidth = 9; g.beginPath(); g.moveTo(330, 210); g.quadraticCurveTo(300, 250, x0 + 8, 312); g.stroke(); glow(x0 + 8, 312, 70, hot(.9), .6); }
+      g.fillStyle = '#f4e6cc'; g.font = "18px 'Lilita One',Nunito"; g.textAlign = 'center'; g.fillText(`${Math.round(r.fill * 100)}%`, 465, 245);
+    } else {
+      // the anvil with the glowing blank on it; the strike bar above
+      g.fillStyle = '#3a3836'; g.fillRect(250, 280, 380, 40); g.fillRect(380, 320, 120, 50); g.fillRect(330, 360, 220, 30);
+      g.beginPath(); g.moveTo(630, 280); g.lineTo(720, 290); g.lineTo(630, 320); g.fill();
+      const shaped = r.strikes.length / 5, heat = Math.max(.25, 1 - r.t / 14);
+      g.save(); g.translate(300, 262); g.scale(lerp(.8, 1, shaped), lerp(1.4, 1, shaped)); g.fillStyle = hot(heat * .8); shape(0, 0, .85); g.fill(); g.restore();
+      glow(430, 262, 130, hot(heat), .35 + (r.flash || 0) * 2);
+      const bx = 150, bw = 560, by = 60; g.fillStyle = '#1a0f08'; g.fillRect(bx, by, bw, 40);
+      g.fillStyle = 'rgba(143,232,106,.45)'; g.fillRect(bx + bw * (.5 - r.zone / 2), by, bw * r.zone, 40); g.fillStyle = 'rgba(143,232,106,.9)'; g.fillRect(bx + bw * (.5 - r.zone * .18), by, bw * r.zone * .36, 40);
+      g.fillStyle = '#fff'; g.fillRect(bx + bw * r.cur - 3, by - 8, 6, 56);
+      if (r.hitAt !== undefined && r.flash > 0){ g.fillStyle = '#ffcf6a'; g.fillRect(bx + bw * r.hitAt - 2, by - 12, 4, 64); }
+      for (let k = 0; k < 5; k++){ const s = r.strikes[k]; g.fillStyle = s === undefined ? '#3a2a20' : s > .85 ? '#ffcf6a' : s > .55 ? '#8fe86a' : s > .2 ? '#e8a060' : '#a04030'; g.beginPath(); g.arc(380 + k * 30, 135, 10, 0, 7); g.fill(); }
+      // the hammer itself
+      const sw = r.flash > 0 ? 0 : r.wait > 0 && r.strikes.length ? -.9 : -.5; g.save(); g.translate(560, 120); g.rotate(sw); g.fillStyle = '#6a4a2c'; g.fillRect(-8, 0, 16, 120); g.fillStyle = '#4a4640'; g.fillRect(-40, 110, 80, 40); g.restore();
+    }
+  }
+  for (const p of r.fx){ g.fillStyle = `rgba(255,${180 + Math.random() * 60 | 0},80,${p.t * 1.6})`; g.fillRect(p.x, p.y, 4, 4); }
+  if (r.msgT > 0){ g.globalAlpha = Math.min(1, r.msgT * 2); g.fillStyle = '#ffcf6a'; g.font = "34px 'Lilita One',Nunito"; g.textAlign = 'center'; g.fillText(r.msg, W / 2, 40); g.globalAlpha = 1; }
+}
+function forgeFinish(){
+  const r = FG.run; if (!r) return; r.done = true; cancelAnimationFrame(FG.raf);
+  const bp = BLUEPRINTS[r.bp], M_ = METALS[r.metal];
+  const q = clamp(.38 * r.s[0] + .24 * r.s[1] + .38 * r.s[2] + (r.oq - 1) * .12, 0, 1), gr = forgeGrade(q);
+  const w = { type: r.bp, metal: r.metal, q: +q.toFixed(3), dmg: Math.round(bp.dmg * M_.mult * (.6 + .6 * q)), dur: bp.dur, name: `${gr[1]} ${M_.name} ${bp.name}`, made: Date.now() };
+  state.forged.push(w); if (state.forged.length > 12) state.forged.shift(); state.fsel = state.forged.length - 1; rebuildForgedVM(); refreshForgeRack();
+  r.taken = null; SFX.jackpot && SFX.jackpot(); saveGame(true);
+  const pct = v => Math.round(v * 100) + '%';
+  $('forge').firstChild.innerHTML = `<h2>You made a <span style="color:${gr[2]}">${w.name}</span>!</h2>
+    <div class="cols"><div><canvas id="fg-w" width="420" height="260"></canvas></div><div>
+    <h3>${w.dmg} damage</h3><div>Quality <b style="color:${gr[2]}">${pct(q)}</b> (${gr[1]})</div><br>
+    <div>Smelting: <b>${pct(r.s[0])}</b><br>Pour: <b>${pct(r.s[1])}</b><br>Hammering: <b>${pct(r.s[2])}</b><br>Ore quality: <b>${r.oq >= 1 ? '+' : ''}${Math.round((r.oq - 1) * 12)}%</b></div>
+    <div class="row"><button class="lo" id="fg-back">Make another</button><button class="go" id="fg-eq">Take it [E]</button></div></div></div>`;
+  // a picture of it
+  const c = $('fg-w'), g = c.getContext('2d'); g.fillStyle = '#140a05'; g.fillRect(0, 0, 420, 260);
+  const rr = new THREE.WebGLRenderer({ alpha: true, antialias: true }); rr.setSize(420, 260, false); const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 420 / 260, .1, 20);
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x664422, 1.6)); const dl = new THREE.DirectionalLight(0xffe0b0, 2); dl.position.set(1, 2, 2); sc.add(dl);
+  const m = weaponModel(w); m.rotation.set(0, .6, -Math.PI / 2 + .25); m.position.set(-.45, -.05, 0); sc.add(m); cam.position.set(0, .05, 1.75); cam.lookAt(0, 0, 0); rr.render(sc, cam); g.drawImage(rr.domElement, 0, 0); rr.dispose();
+  $('fg-back').onclick = () => { FG.run = null; forgeMenu(); };
+  $('fg-eq').onclick = () => { equipForged(state.forged.length - 1); closeForge(); toast(`<b>${w.name}</b> in hand: <b>${w.dmg}</b> damage`); };
+  FG.stage = 'done';
+  const key = e => { if (FG.stage !== 'done' || !FG.open){ document.removeEventListener('keydown', key, true); return; } if (e.code === 'KeyE'){ e.preventDefault(); document.removeEventListener('keydown', key, true); $('fg-eq').click(); } };
+  document.addEventListener('keydown', key, true);
+}
+setTimeout(() => { rebuildForgedVM(); refreshForgeRack(); }, 0);
+
 // ============================================================ SAVE / LOAD
 function saveGame(quiet){
   if (!started || DEMO) return false;
   const onTop = state.zone === 0 && !state.riding && !player.tn && !state.fly, town = Math.hypot(player.pos.x - TOWN.x, player.pos.z - TOWN.z) < 200, forest = Math.hypot(player.pos.x - FOREST.x, player.pos.z - FOREST.z) < 200, hill = Math.hypot(player.pos.x - HILL.x, player.pos.z - HILL.z) < 220;
-  return LS.set('gr_save', { v: 3, dyn: state.dyn, torches: state.torches, gotTorches: state.gotTorches, deepBest: DEEP.best, deepFound: [...DEEP.found], mines: (mineStash(), state.mineSaves || {}), money: state.money, owned: state.owned, lanternOn: state.lanternOn, tool: state.tool, caves: entrances.map(e => e.unlocked), where: town ? 'Rustwater' : forest ? 'Fernhollow' : hill ? 'Cinder Rock' : "Pebble Creek",
+  return LS.set('gr_save', { v: 3, dyn: state.dyn, torches: state.torches, gotTorches: state.gotTorches, deepBest: DEEP.best, deepFound: [...DEEP.found], forged: state.forged || [], fsel: state.fsel || 0, mines: (mineStash(), state.mineSaves || {}), money: state.money, owned: state.owned, lanternOn: state.lanternOn, tool: state.tool, caves: entrances.map(e => e.unlocked), where: town ? 'Rustwater' : forest ? 'Fernhollow' : hill ? 'Cinder Rock' : "Pebble Creek",
     seed: state.seed, satchel: state.satchel, broken: caves.map(c => [...(c.broken || [])]), pos: onTop ? [player.pos.x, player.pos.y, player.pos.z, player.yaw] : null, t: Date.now() });
 }
 function applySave(d){
   if (!d) return;
-  state.mineSaves = d.mines || {}; if (DEEP.built){ DEEP.built = false; DEEP.theme = 'camp'; }
+  state.mineSaves = d.mines || {}; state.forged = d.forged || []; state.fsel = d.fsel || 0; if (typeof rebuildForgedVM === 'function'){ rebuildForgedVM(); refreshForgeRack(); } if (DEEP.built){ DEEP.built = false; DEEP.theme = 'camp'; }
   if (d.seed && d.seed !== state.seed){ state.seed = d.seed; resetLine('camp'); }
-  state.money = d.money | 0; Object.assign(state.owned, d.owned || {}); state.lanternOn = d.lanternOn ?? true; state.tool = d.tool === 'pan' || d.tool === 'pick' || d.tool === 'drill' || d.tool === 'jack' || GUNS[d.tool] ? d.tool : 'hand'; state.satchel = (d.satchel || []).filter(o => ORES[o.ore]); if (d.v !== 3){ d.broken = []; d.pos = null; } state.dyn = clamp(d.dyn | 0, 0, 100); state.torches = d.torches | 0; state.gotTorches = !!d.gotTorches; DEEP.best = d.deepBest || 0; DEEP.found = new Set(d.deepFound || []); if (!['hand', 'pick', 'pan', 'drill', 'jack'].includes(state.tool) && !GUNS[state.tool]) state.tool = 'hand'; if (d.broken && d.broken.length < 4) d.broken = [];
+  state.money = d.money | 0; Object.assign(state.owned, d.owned || {}); state.lanternOn = d.lanternOn ?? true; state.tool = (d.tool === 'forged' && (d.forged || []).length) || d.tool === 'pan' || d.tool === 'pick' || d.tool === 'drill' || d.tool === 'jack' || GUNS[d.tool] ? d.tool : 'hand'; state.satchel = (d.satchel || []).filter(o => ORES[o.ore]); if (d.v !== 3){ d.broken = []; d.pos = null; } state.dyn = clamp(d.dyn | 0, 0, 100); state.torches = d.torches | 0; state.gotTorches = !!d.gotTorches; DEEP.best = d.deepBest || 0; DEEP.found = new Set(d.deepFound || []); if (!['hand', 'pick', 'pan', 'drill', 'jack'].includes(state.tool) && !GUNS[state.tool]) state.tool = 'hand'; if (d.broken && d.broken.length < 4) d.broken = [];
   for (const slot of board.slots) if (slot.it.unique && state.owned[slot.it.id]) markOwned(slot);
   if (state.owned.jukebox){ const fwd = new V3(Math.sin(board.g.rotation.y), 0, Math.cos(board.g.rotation.y)), p = board.g.position.clone().addScaledVector(fwd, 1.6); p.y = terrainH(p.x, p.z) + .6; spawnJukebox(0, p, board.g.rotation.y); }
   (d.caves || []).forEach((u, i) => { if (u && entrances[i] && !entrances[i].unlocked) openPlanks(entrances[i], true); });
@@ -8225,7 +8798,7 @@ function step(now){
   if (state.drillOn){ state.drillT -= dt; if (state.drillT <= 0){ state.drillT = .1; doDrill(); } }
   state.jackOn = live && !state.riding && mouseDown && locked && state.tool === 'jack' && !state.carrying && !player.swim && state.switchT <= 0;
   if (state.jackOn){ state.jackT -= dt; if (state.jackT <= 0){ state.jackT = .065; doDrill(true); } }
-  updatePan(dt); if (started){ updateDynamite(dt); updateGuns(dt, time); updateMining(dt); updateDeep(dt); updateNPCs(dt); if (live){ updateBosses(dt); updateWaves(dt); updateHoney(dt); } }
+  updatePan(dt); if (started){ updateDynamite(dt); updateGuns(dt, time); updateMining(dt); updateDeep(dt); updateNPCs(dt); if (live){ updateForgeWorld(dt); updateBosses(dt); updateBaronStuff(dt); updateWaves(dt); updateHoney(dt); } }
   tickLava(time); updateLavaFx(dt, camera.position, state.zone); if (state.zone === 0) updateCampfires(dt, time);
   // physics
   const sub = 3; for (let s = 0; s < sub; s++) for (let i = bodies.length - 1; i >= 0; i--){ const b = bodies[i]; if (b && b.zone === state.zone || (b && !b.asleep && b.zone === 0)) stepBody(b, dt / sub); }

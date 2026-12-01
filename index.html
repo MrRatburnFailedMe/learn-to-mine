@@ -221,6 +221,8 @@ canvas{display:block}
   <label><input type="checkbox" id="m-money"><div>Infinite Money<small>Buy everything for free</small></div></label>
   <label><input type="checkbox" id="m-lucky"><div>Lucky<small>Every pan comes up with a gold chunk</small></div></label>
   
+  <label><input type="checkbox" id="m-boss-baron"><div>Boss: The Drill Baron<small>The mole-man in his drill tank comes up out of the ground</small></div></label>
+  <label><input type="checkbox" id="m-boss-bear"><div>Boss: Big Honey<small>The giant armoured bear comes after you</small></div></label>
   <label><input type="checkbox" id="m-fly"><div>Fly<small>Space up · C down · hold Shift to go fast</small></div></label>
   <div class="tp"><button id="m-mine" class="alt">Give all mining tools</button><button id="m-refill" class="alt">Reset the mine</button></div>
   <label><input type="checkbox" id="m-super"><div>Super Pick<small>Every tool digs huge holes</small></div></label>
@@ -409,6 +411,27 @@ function icePkH(x, z){
   y = Math.min(y, ICEPK.top + Math.max(0, 1 - d / 70) * 9 + (fbm(x * .06, z * .06) - .5) * 1.2);
   return y - smooth(.9, 1, u) * 400;
 }
+const SKI_R0 = 70, SKI_R1 = 700, SKI_W = 22, SKI_A0 = Math.atan2(-ICEPK.z, -ICEPK.x) - .3;
+const skiTheta = r => SKI_A0 + .22 * Math.sin(r / 85) + .09 * Math.sin(r / 31 + 1.3);
+const skiAt = (r, lat) => { const a = skiTheta(r) + lat / Math.max(r, 1); return [ICEPK.x + Math.cos(a) * r, ICEPK.z + Math.sin(a) * r]; };
+function skiRL(x, z){ const dx = x - ICEPK.x, dz = z - ICEPK.z, r = Math.hypot(dx, dz); let d = Math.atan2(dz, dx) - skiTheta(r); d = ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return [r, d * r]; }
+// the run is carved into the mountain itself: a smooth, always-downhill trough (or a built-up ridge) down the line of the run,
+// blending back into the natural slope either side, so it's fun to ski and the far mountain mesh still matches it
+let SKI_RAW = false, SKI_PROF = null;
+function pisteY(r){
+  if (!SKI_PROF){ SKI_RAW = true; const T = [];
+    for (let q = 0; q <= 140; q++){ const rr = 50 + q * 5, [x, z] = skiAt(rr, 0); T.push(terrainH(x, z)); }
+    const S = T.map((v, i) => { let s = 0, c = 0; for (let k = -10; k <= 10; k++){ const j = i + k; if (j >= 0 && j < T.length){ s += T[j]; c++; } } return s / c; });
+    const Y = []; let prev = T[4]; for (let i = 0; i < S.length; i++){ const rr = 50 + i * 5; if (rr <= 70){ Y.push(T[i]); continue; } const y = Math.min(prev - .14 * 5, Math.max(S[i], prev - 1.6 * 5)); Y.push(y); prev = y; }
+    SKI_PROF = Y; SKI_RAW = false; }
+  const f = clamp((r - 50) / 5, 0, SKI_PROF.length - 1.001), i = Math.floor(f); return lerp(SKI_PROF[i], SKI_PROF[i + 1], f - i);
+}
+function skiCarve(x, z, h){
+  const dx = x - ICEPK.x, dz = z - ICEPK.z; if (dx * dx + dz * dz < 2500 || dx * dx + dz * dz > 520000) return h;
+  const [r, lat] = skiRL(x, z), al = Math.abs(lat); if (al > 60 || r < 55 || r > 722) return h;
+  const k = (1 - smooth(16, 60, al)) * smooth(55, 75, r) * (1 - smooth(698, 722, r)); if (k <= 0) return h;
+  return lerp(h, pisteY(r), k);
+}
 // tunnel mouths: camp cave, camp mine shaft, Rustwater rail portal, Fernhollow rail portal, Rustwater cave, Fernhollow cave
 const ENT = [{ x: 12, z: -17 }, { x: 25.5, z: 19 }, { x: 379, z: 25.6, tx: TOWN.x, tz: TOWN.z }, { x: -361.7, z: -203.4, tx: FOREST.x, tz: FOREST.z }, { x: 492, z: 12, tx: TOWN.x, tz: TOWN.z }, { x: -409.6, z: -282.4, tx: FOREST.x, tz: FOREST.z }, { x: 14, z: 424, tx: 14, tz: 520 }, { x: -12, z: 426, tx: -12, tz: 520 }];
 const entRot = e => Math.atan2((e.tx ?? CAMP.x) - e.x, (e.tz ?? CAMP.z) - e.z);
@@ -449,7 +472,7 @@ function landH(x, z){
   const fr = Math.hypot(x - FOREST.x, z - FOREST.z); if (fr < 115) h = lerp(FOREST.h + (fbm(x * .06, z * .06) - .5) * 1.6 * smooth(30, 55, fr), h, smooth(55, 112, fr));
   // Cinder Rock: a lone hilltop in the northern valley, with the volcano smoking beyond it
   { const vd = Math.hypot(x - (VOLCANO.x - 120), z - (VOLCANO.z + 180)); if (vd < 560) h = lerp(22 + (fbm(x * .01, z * .01) - .5) * 10, h, smooth(400, 560, vd)); }
-  h = Math.max(h, icePkH(x, z));
+  h = Math.max(h, icePkH(x, z)); if (!SKI_RAW) h = skiCarve(x, z, h);
   const vr = Math.hypot(x - HILL.x, z - HILL.z); if (vr < 100) h = lerp(HILL.h + (fbm(x * .07, z * .07) - .5) * 2.4 * smooth(14, 44, vr), h, smooth(46, 98, vr));
   return h;
 }
@@ -808,16 +831,25 @@ const terrainLevels = TLEV.map((L, li) => {
     }
     hs[j * W + i] = h;
   }
-  const pos = [];
+  const pos = [], drawn = new Uint8Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++){
     const x0 = L.cx + X(i), z0 = L.cz + X(j), x1 = x0 + L.step, z1 = z0 + L.step;
     if ((li === 5 || li === 6) && Math.hypot(x0 + L.step / 2 - ICEPK.x, z0 + L.step / 2 - ICEPK.z) < ICEPK.R - 20) continue;
     if (holes.some(H => x0 >= H.cx - H.half - 1e-6 && x1 <= H.cx + H.half + 1e-6 && z0 >= H.cz - H.half - 1e-6 && z1 <= H.cz + H.half + 1e-6)) continue;
+    drawn[j * N + i] = 1;
     const a = hs[j * W + i], b = hs[j * W + i + 1], c = hs[(j + 1) * W + i], d = hs[(j + 1) * W + i + 1];
     if ((i + j) & 1) pos.push(x0, a, z0, x0, c, z1, x1, b, z0, x1, b, z0, x0, c, z1, x1, d, z1);
     else pos.push(x0, a, z0, x0, c, z1, x1, d, z1, x0, a, z0, x1, d, z1, x1, b, z0);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  { const dr = Math.max(4, L.step * 2.5), H = (i, j) => hs[j * W + i], nf = pos.length;
+    const sk = (xa, za, ya, xb, zb, yb) => pos.push(xa, ya, za, xb, yb, zb, xb, yb - dr, zb, xa, ya, za, xb, yb - dr, zb, xa, ya - dr, za, xa, ya, za, xb, yb - dr, zb, xb, yb, zb, xa, ya, za, xa, ya - dr, za, xb, yb - dr, zb);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++){ if (!drawn[j * N + i]) continue; const x0 = L.cx + X(i), z0 = L.cz + X(j), x1 = x0 + L.step, z1 = z0 + L.step;
+      if ((i === 0 && outer) || (i > 0 && !drawn[j * N + i - 1])) sk(x0, z0, H(i, j), x0, z1, H(i, j + 1));
+      if ((i === N - 1 && outer) || (i < N - 1 && !drawn[j * N + i + 1])) sk(x1, z0, H(i + 1, j), x1, z1, H(i + 1, j + 1));
+      if ((j === 0 && outer) || (j > 0 && !drawn[(j - 1) * N + i])) sk(x0, z0, H(i, j), x1, z0, H(i + 1, j));
+      if ((j === N - 1 && outer) || (j < N - 1 && !drawn[(j + 1) * N + i])) sk(x0, z1, H(i, j + 1), x1, z1, H(i + 1, j + 1)); }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); void nf; }
   colorFaces(g, terrainColor);
   const m = new THREE.Mesh(g, TERRAIN_MAT); m.receiveShadow = L.step < 12; surface.add(m); if (L.step < 12) surfaceHit.push(m);
   return { ...L, N, W, hs, mesh: m };
@@ -2060,7 +2092,7 @@ function spawnOre(type, zone, pos, vel, q){ q = q ?? mr(.6, 1.6); const sc = .7 
 function spawnBall(zone, pos){ const m = modelBall(.2); m.position.copy(pos); return addBody(m, { r: .2, kind: 'ball', zone, rest: .86, fric: .35, mass: .5 }); }
 function spawnJukebox(zone, pos, rot = 0){ const g = new THREE.Group(); const j = modelJukebox(); j.position.y = -.55; g.add(j); g.position.copy(pos); g.rotation.y = rot; const b = addBody(g, { r: .55, kind: 'jukebox', zone, rest: .05, fric: 9, roll: false, mass: 6 }); b.model = j; return b; }
 function spawnFishBody(kind, pos){ const g = new THREE.Group(); const f = modelFish(kind); f.rotation.z = Math.PI / 2; g.add(f); g.position.copy(pos); g.position.y = terrainH(pos.x, pos.z) + .1; const b = addBody(g, { r: .12, kind: 'fish', zone: 0, rest: .3, fric: 3, mass: .5 }); b.fish = kind; b.model = f; b.vel.set(mr(-1, 1), 2.5, mr(-1, 1)); return b; }
-function itemName(b){ if (b.kind === 'bottle') return 'Bottle'; if (b.kind === 'honey') return 'Honey Jar'; if (b.kind === 'ore' && b.q) return `${sizeOf(b.q) ? sizeOf(b.q) + ' ' : ''}${ORES[b.ore].name}${b.mod ? ' (' + MODS[b.mod].name + ')' : ''}`; return b.kind === 'mushroom' ? 'Glowing Mushrooms' : b.kind === 'ore' ? ORES[b.ore].name : b.kind === 'ball' ? 'Bouncy Ball' : b.kind === 'fish' ? b.fish.name : 'Jukebox'; }
+function itemName(b){ if (b.kind === 'rock') return 'Loose Rock'; if (b.kind === 'bottle') return 'Bottle'; if (b.kind === 'honey') return 'Honey Jar'; if (b.kind === 'ore' && b.q) return `${sizeOf(b.q) ? sizeOf(b.q) + ' ' : ''}${ORES[b.ore].name}${b.mod ? ' (' + MODS[b.mod].name + ')' : ''}`; return b.kind === 'mushroom' ? 'Glowing Mushrooms' : b.kind === 'ore' ? ORES[b.ore].name : b.kind === 'ball' ? 'Bouncy Ball' : b.kind === 'fish' ? b.fish.name : 'Jukebox'; }
 // floor, ceiling and the tunnel you're in (if any) for a point in a zone
 const PLATFORMS = [];
 function platformTop(x, z){
@@ -2126,7 +2158,7 @@ function collideWorld(zone, p, r, cb, isPlayer = false){
     if (frr > fl && frr < 220 && !free){ const k = fl / frr; p.x = FOREST.x + fdx * k; p.z = FOREST.z + fdz * k; if (cb) cb(tmpN.set(-fdx, 0, -fdz).normalize()); }
     const hdx = p.x - HILL.x, hdz = p.z - HILL.z, hrr = Math.hypot(hdx, hdz), hl = isPlayer ? 50 : 54;
     if (hrr > hl && hrr < 220 && !free){ const k = hl / hrr; p.x = HILL.x + hdx * k; p.z = HILL.z + hdz * k; if (cb) cb(tmpN.set(-hdx, 0, -hdz).normalize()); }
-    { const sdx = p.x - ICEPK.x, sdz = p.z - ICEPK.z, sr = Math.hypot(sdx, sdz), sl = isPlayer ? 40 : 43; if (sr > sl && sr < 260 && !free){ const k = sl / sr; p.x = ICEPK.x + sdx * k; p.z = ICEPK.z + sdz * k; if (cb) cb(tmpN.set(-sdx, 0, -sdz).normalize()); } }
+    { const sdx = p.x - ICEPK.x, sdz = p.z - ICEPK.z, sr = Math.hypot(sdx, sdz), sl = isPlayer ? 40 : 43; if (sr > sl && sr < 58 && !free && !(isPlayer && state.ski)){ const k = sl / sr; p.x = ICEPK.x + sdx * k; p.z = ICEPK.z + sdz * k; if (cb) cb(tmpN.set(-sdx, 0, -sdz).normalize()); } }
   } else if (isCave(zone)){ caveZ(zone).collide(p, r, cb);
   } else if (zone === 4) collideMine(p, r, cb);
   else if (zone === 6) deepCollide(p, r, cb, isPlayer);
@@ -2565,7 +2597,7 @@ function dropCarried(throwIt, pow = 1){
   zoneGroup(b.zone).add(b.mesh);
   const sp = throwIt ? lerp(3, b.kind === 'ball' ? 25 : b.kind === 'jukebox' ? 7 : 18, pow) : 1;
   b.vel.copy(f).multiplyScalar(sp); b.vel.y += throwIt ? 1.5 + pow * 3 : 0; b.vel.x += player.vel.x * .6; b.vel.z += player.vel.z * .6;
-  b.asleep = false; b.still = 0;
+  b.asleep = false; b.still = 0; if (b.kind === 'rock') b.thrownT = 0;
   throwIt ? SFX.throw() : SFX.drop(); updateHUD();
 }
 function startSwing(){
@@ -2579,6 +2611,7 @@ function sparks(pos, n){ for (let i = 0; i < n; i++) spawnPart(PGEO.ember, MB(i 
 function doHit(){
   raycaster.setFromCamera({ x: 0, y: 0 }, camera); raycaster.far = 3.1;
   const o = raycaster.ray.origin, d = raycaster.ray.direction, kind = toolKind();
+  if (FP.blank && forgeStrike(o, d)) return true;
   let bb = null, bt = 3.1;
   for (const b of bodies){ if (b.zone !== state.zone || b.carried || b.kind === 'rubble' || b.kind === 'tnt') continue; const t = raySphere(o, d, b.pos, b.r + .05); if (t < bt){ bt = t; bb = b; } }
   const z = state.zone;
@@ -2916,6 +2949,10 @@ function buildTube(pc){
     const p0 = pc.P[0], inner = TUN_PROF.map(([lx, ly]) => p0.clone().addScaledVector(pc.R[0], lx * 1.27).addScaledVector(pc.U[0], ly * 1.4));
     for (let q = 0; q < 8; q++){ c.set(pal.rock[q % 3]).multiplyScalar(.8 + Math.random() * .14); pushQuad(pos, col, first[q], inner[q], inner[q + 1], first[q + 1], c); }
   }
+  if (line && line.cavs.length){ const P2 = [], C2 = [];
+    for (let i = 0; i < pos.length; i += 9){ const cx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3, cy = (pos[i + 1] + pos[i + 4] + pos[i + 7]) / 3, cz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3;
+      if (line.cavs.some(cv => cavK(cv, cx, cy, cz) < .84)) continue; for (let j = 0; j < 9; j++){ P2.push(pos[i + j]); C2.push(col[i + j]); } }
+    pos.length = 0; col.length = 0; for (let j = 0; j < P2.length; j++){ pos.push(P2[j]); col.push(C2[j]); } }
   if (pc.tubeM){ pc.g.remove(pc.tubeM); pc.tubeM.geometry.dispose(); pc.tubeM = null; }
   if (pos.length){ pc.tubeM = new THREE.Mesh(geoFrom(pos, col), MMAT); pc.tubeM.receiveShadow = true; pc.g.add(pc.tubeM); }
 }
@@ -3023,7 +3060,9 @@ function finishPiece(pc){ if (!pc.noTube) buildTube(pc); railsFor(pc); supportsF
     for (let q = 0; q < ring.length; q++){ const a = ring[q], b = ring[(q + 1) % ring.length]; v.push(c0.x, c0.y, c0.z, a.x, a.y, a.z, b.x, b.y, b.z); }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); pc.cap = new THREE.Mesh(gg, END_CAP); pc.g.add(pc.cap); }
   for (const L of Object.values(LINES)) for (const c of L.cavs) if (c.stal) for (let i = c.stal.length - 1; i >= 0; i--){ const st = c.stal[i]; if (pc.P.some((q, j) => j % 2 === 0 && (q.x - st.x) ** 2 + (q.z - st.z) ** 2 < 40 && q.y < st.top && st.top - q.y < 12)){ st.sg.parent && st.sg.parent.remove(st.sg); c.stal.splice(i, 1); } }
-  for (const o of mine.pieces){ if (o === pc || !o.tubeM || o.line !== pc.line || o === pc.prev || o.prev === pc || o.c.distanceTo(pc.c) > o.rad + pc.rad + 8) continue; if (o.P.some((q, j) => j % 4 === 0 && pc.P.some((r, k) => k % 4 === 0 && q.distanceToSquared(r) < 196))) buildTube(o); } pc.g.traverse(o => { if (o.isMesh){ o.castShadow = false; o.receiveShadow = true; } }); }
+  for (const o of mine.pieces){ if (o === pc || !o.tubeM || o.line !== pc.line || o === pc.prev || o.prev === pc || o.c.distanceTo(pc.c) > o.rad + pc.rad + 8) continue; if (o.P.some((q, j) => j % 4 === 0 && pc.P.some((r, k) => k % 4 === 0 && q.distanceToSquared(r) < 196))) buildTube(o); }
+  if (pc.prev && pc.prev.tubeM && pc.line && pc.line.cavs.some(cv => pc.prev.P.some((q, j) => j % 3 === 0 && cavK(cv, q.x, q.y, q.z) < 1.6))) buildTube(pc.prev);
+  pc.g.traverse(o => { if (o.isMesh){ o.castShadow = false; o.receiveShadow = true; } }); }
 function grow(line, tip0){
   if (DEMO && tip0.end) return null;
   if (DEMO && (line.dist || 0) + tip0.len > 300 && !tip0.perm) return demoEnd(line, tip0);
@@ -3797,6 +3836,8 @@ function updateFly(dt){
   return false;
 }
 function updatePlayer(dt){
+  if (!isFinite(player.pos.x + player.pos.y + player.pos.z) || !isFinite(player.vel.x + player.vel.y + player.vel.z)){ const sp = SPAWNS.camp; player.pos.set(sp.x, terrainH(sp.x, sp.z) + .1, sp.z); player.vel.set(0, 0, 0); setZone(0); updateEnv(0, true); }
+  if (state.ski) return skiStep(dt);
   if (state.fly) return updateFly(dt);
   const P = player, f = new V3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), r = new V3(Math.cos(P.yaw), 0, -Math.sin(P.yaw));
   let mx = 0, mz = 0;
@@ -5129,8 +5170,8 @@ Object.assign(SFX, {
 
 // ---- strip every sign (and the post it hung on)
 // ============================================================ MINING (ore veins in the cave walls: swing side to side, hit the glint, every chunk is a roll)
-ORES.bullets = { name: 'Box of Bullets', price: 32, r: .22, tier: 1, chip: 0xc89a3a, color: '#d8a640' };
-ORES.liquor = { name: 'Bottle of Whiskey', price: 48, r: .2, tier: 2, chip: 0x9a5a20, color: '#c07a30' };
+ORES.bullets = { name: 'Loose Bullets', price: 32, r: .22, tier: 1, chip: 0xc89a3a, color: '#d8a640' };
+ORES.liquor = { name: 'Whiskey', price: 48, r: .2, tier: 2, chip: 0x9a5a20, color: '#c07a30' };
 ORES.gem = { name: 'Gemstone', price: 160, r: .16, tier: 4, chip: 0xc58cff, color: '#d8a8ff' };
 ORES.fool = { ...ORES.gold };
 Object.assign(MARKET, { gem: 1, fool: 1 }); Object.assign(BANK_RATE, { gem: 1.4, fool: 1 });
@@ -5261,6 +5302,7 @@ function sellSatchel(buyer, at){
 }
 let catchT = 0;
 function catchCard(o, note){
+  noteOre(o.ore);
   const el = $('catch'), [rar, rc] = RARITY[o.ore] || ['Common', '#bbb'], sz = sizeOf(o.q);
   el.style.setProperty('--rc', o.mod ? MODS[o.mod].col : rc);
   el.innerHTML = `<div class="cr">${o.mod ? MODS[o.mod].name + ' · ' : ''}${rar}</div><div class="cn">${sz ? sz + ' ' : ''}${ORES[o.ore].name}</div><div class="cw">${o.kg.toFixed(o.kg < 1 ? 2 : 1)} kg · <b>$${chunkValue(o, 'munch')}</b></div>${note ? `<div class="cx">${note}</div>` : ''}`;
@@ -5993,7 +6035,7 @@ const volcano = (() => {
   const shape = (r, a) => {
     const u = r / Rr, wob = (fbm(Math.cos(a) * 2 + 4, Math.sin(a) * 2 + 1) - .5) * 30;
     let y = rc > r ? rimH - 70 * (1 - (r / rc) ** 2) : (rimH + wob * .5) * Math.pow(1 - smooth(0, 1, (r - rc) / (Rr - rc)) * .999, 1.3) * (1 - .12 * smooth(.6, 1, u));
-    if (r > rc){ y += Math.sin(a * 14 + fbm(r * .01, a) * 3) * 9 * smooth(.15, .4, u) * (1 - smooth(.8, 1, u)); let ch = 0; for (const c of CH) ch = Math.max(ch, Math.exp(-(angD(a, c) ** 2) / .0035) * smooth(.12, .2, u)); y -= ch * 16 * (1 - u * .6); if (r < rc + 10) y += 8 * (1 - (r - rc) / 10); return { y: y + (u > .96 ? -(u - .96) * 600 : 0), t: ch }; }
+    if (r > rc){ y += Math.sin(a * 14 + fbm(r * .01, a) * 3) * 9 * smooth(.15, .4, u) * (1 - smooth(.8, 1, u)); let ch = 0; for (const c of CH) ch = Math.max(ch, Math.exp(-(angD(a, c) ** 2) / .0035) * smooth(.12, .2, u)); y -= ch * 16 * (1 - u * .6); if (r < rc + 10) y += 8 * (1 - (r - rc) / 10); return { y, t: ch }; }
     return { y, t: 0 };
   };
   const pk = buildPeak({ R: Rr, nr: 60, ns: 160, h: shape, color: (x, y, z, ny, ch) => {
@@ -6005,6 +6047,11 @@ const volcano = (() => {
     const band = Math.floor((y + n * 14) / 26) % 3; return new THREE.Color([0xb0603e, 0x9a5236, 0xc0704a][band]).lerp(new THREE.Color(0x6a3a2a), ny < .55 ? .45 : 0).multiplyScalar(.92 + n * .14);
   } });
   const cone = new THREE.Mesh(pk.geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })); cone.receiveShadow = true; g.add(cone);
+  { const pos = [], NS = 180, gp = g.position, P = (r, a, y) => [Math.cos(a) * r, y, Math.sin(a) * r], gh = (a, r) => terrainH(gp.x + Math.cos(a) * r, gp.z + Math.sin(a) * r) - gp.y - 4;
+    for (let j = 0; j < NS; j++){ const a0 = j / NS * 6.2832, a1 = (j + 1) / NS * 6.2832, A = P(Rr * .985, a0, shape(Rr * .985, a0).y - .3), B = P(Rr * .985, a1, shape(Rr * .985, a1).y - .3), C = P(Rr + 40, a1, gh(a1, Rr + 40)), D = P(Rr + 40, a0, gh(a0, Rr + 40)), E = P(Rr * .9, a0, shape(Rr * .9, a0).y - 6), Fq = P(Rr * .9, a1, shape(Rr * .9, a1).y - 6);
+      pos.push(...A, ...C, ...B, ...A, ...D, ...C, ...E, ...A, ...B, ...E, ...B, ...Fq); }
+    const ag = new THREE.BufferGeometry(); ag.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); colorFaces(ag, (x, y, z, ny) => new THREE.Color(Math.abs(ny) > .6 ? 0x5e7e34 : 0x6a4a34).multiplyScalar(.9 + fbm(x * .02, z * .02) * .2));
+    const apron = new THREE.Mesh(ag, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })); apron.receiveShadow = true; g.add(apron); }
   // the crater: a lava lake, a glowing ring where it meets the rock
   const lake = mk(new THREE.CircleGeometry(rc - 2, 40), lavaMat(.25, .2, .06), g, 0, rimH - 52, 0); lake.rotation.x = -Math.PI / 2;
   const ring = mk(new THREE.TorusGeometry(rc - 3, 2.2, 5, 48), glowM(0xffb040, 1.4), g, 0, rimH - 51, 0); ring.rotation.x = Math.PI / 2;
@@ -6357,6 +6404,7 @@ function deepStamp(lo, hi, fn){
   }
 }
 function buildDeep(){
+  clearSpills();
   const D = DEEP; D.theme = D.theme || 'camp'; applyDeepTheme(D.theme); D.seed = (state.seed || 1849) * 7919 + 104729 + Object.keys(DEEP_THEMES).indexOf(D.theme) * 100003 | 0;
   const rng = mulberry32(D.seed), S = D.S;
   D.F = new Float32Array(D.PX * D.PY * D.PZ); D.lock = new Uint8Array(D.PX * D.PY * D.PZ);
@@ -6552,8 +6600,8 @@ function deepCarve(c, r, pow){
     if (DEMO && (D.y0 + j * S < D.FLOOR - 22 || Math.hypot(D.x0 + i * S - D.CX, D.z0 + k * S - D.CZ) > 25)){ D.demoWall = true; continue; }
     const dx = D.x0 + i * S - c.x, dy = D.y0 + j * S - c.y, dz = D.z0 + k * S - c.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (d >= r) continue;
-    const o = dIdx(i, j, k), v = F[o]; if (v <= -1) continue;
-    const nv = Math.max(-1, v - pow * Math.pow(1 - d / r, .6)); if (v > 0) out += v - Math.max(0, nv); F[o] = nv;
+    const o = dIdx(i, j, k), v = F[o]; if (v <= -1 && pow > 0) continue;
+    const nv = clamp(v - pow * Math.pow(1 - d / r, .6), -1, 1); if (v > 0) out += v - Math.max(0, nv); F[o] = nv;
     // the faces that use this point reach one cell either side, so the chunks on both sides of it are redrawn (or a crack opens at the seam)
     for (const di of [-1, 0, 1]) for (const dj of [-1, 0, 1]) for (const dk of [-1, 0, 1]){ const ii = i + di, jj = j + dj, kk = k + dk; if (ii < 0 || jj < 0 || kk < 0 || ii > D.NX || jj > D.NY || kk > D.NZ) continue; _dirty.add(Math.floor(ii / D.CS) + D.CNX * (Math.floor(kk / D.CS) + D.CNZ * Math.floor(jj / D.CS))); }
   }
@@ -6591,7 +6639,7 @@ function deepOreRay(o, d, far){
   return best ? { dp: best, t: bt } : null;
 }
 // ---------------------------------------------------------------- ore popping out
-function westSpill(p, kind){
+function westSpill0(p, kind){
   // bullets pour out of a seam in the wall (your guns fill up), or whiskey gushes out and a couple of bottles tumble down
   const n = kind === 'bullets' ? 26 : 22, mat = kind === 'bullets' ? MS(0xd8a640, { metalness: .9, roughness: .3 }) : MS(0xb0621c, { roughness: .15, emissive: 0x2a1000 });
   for (let i = 0; i < n; i++) spawnPart(kind === 'bullets' ? PGEO.ember : PGEO.drop, mat, p.clone(), new V3(mr(-1.2, 1.2), mr(-.5, 2.2), mr(-1.2, 1.2)), mr(.6, 1.3), { g: 12, parent: deepG });
@@ -6666,6 +6714,7 @@ function deepStrike(h, kind){
   sparks(h.p, hard > 2.5 ? 5 : 2); chips(h.p, 4, deepLayer(h.p.y).col, h.n);
   deepRubble(h.p, clamp(Math.round(got * 1.1), 1, state.superPick ? 10 : 5), h.n, h.p.y);
   deepLuck(h, got);
+  if (got > .6 && Math.random() < .3) spawnLooseRock(h.p.clone(), h.n);
 }
 function deepPry(dp, amt){
   const need = dp.big ? 4 : 3; dp.pry = (dp.pry || 0) + amt;
@@ -6677,7 +6726,7 @@ function deepPry(dp, amt){
 // every bite is a roll: a lump nobody could see can still spill out, and the longer your dry spell the better the odds
 function deepLuck(h, got){
   if (got <= .05) return;
-  if (DEEP.theme === 'west' && Math.random() < .14){ westSpill(h.p.clone().addScaledVector(h.n, .25), Math.random() < .55 ? 'bullets' : 'liquor'); return; }
+  if (DEEP.theme === 'west' && Math.random() < .14){ westSpill(h.p.clone().addScaledVector(h.n, .1), Math.random() < .55 ? 'bullets' : 'liquor', h.n); return; }
   DEEP.pity += got;
   const chance = (state.lucky ? .35 : .03) + clamp(DEEP.pity / 60, 0, 1) * .05;
   if (Math.random() < chance * Math.min(1, got)){
@@ -6958,7 +7007,7 @@ function waterTick(){
     // spilled water soaks into bare rock
     const soak = ws === 0 && w > 0 && (F[b] > 0 || (w < .08 && W[b] > .98));
     if (soak) w = Math.max(0, w - (F[b] > 0 ? .05 : .25) * W_TICK);
-    if (src) w = D.WL.get(o) ?? w;
+    if (src){ const L = (D.WL.get(o) ?? w) * (D.wK ?? 1); if (L > w && D.wCount) D.wOut = (D.wOut || 0) + (L - w); w = L; }
     else if (w < .004) w = 0;
     if (Math.abs(W[o] - w) > 1e-4){ if (w < W[o]) for (const q of [o + 1, o - 1, o + D.PX, o - D.PX, o + PY]) if (W[q] > .004) D.wAct.add(q); W[o] = w; wTouch(o); }
     if (moved < .002 && !soak) D.wAct.delete(o);
@@ -6968,7 +7017,7 @@ function meshWater(n){
   const D = DEEP, S = D.S, h = S / 2, W = D.W, F = D.F, PY = D.PX * D.PZ;
   const cj = Math.floor(n / (D.CNX * D.CNZ)), rem = n - cj * D.CNX * D.CNZ, ck = Math.floor(rem / D.CNX), ci = rem - ck * D.CNX;
   const i0 = Math.max(1, ci * D.CS), j0 = Math.max(1, cj * D.CS), k0 = Math.max(1, ck * D.CS), i1 = Math.min(ci * D.CS + D.CS, D.NX), j1 = Math.min(cj * D.CS + D.CS, D.NY), k1 = Math.min(ck * D.CS + D.CS, D.NZ);
-  const pos = [[], [], []], uv = [[], [], []];
+  const pos = [[], [], []], uv = [[], [], []], pours = []; if (D.wPours) D.wPours[n] = pours;
   const quad = (m, a, b, c, d, ua, ub, uc, ud) => { pos[m].push(...a, ...b, ...c, ...a, ...c, ...d); uv[m].push(...ua, ...ub, ...uc, ...ua, ...uc, ...ud); };
   const surf = (q, yb) => { if (F[q] > 0) return null; if (W[q] >= .02) return W[q + PY] >= .02 ? yb + S : yb + W[q] * S; const qb = q - PY; if (F[qb] <= 0 && W[qb] >= .02) return yb - S + W[qb] * S; return yb - .05; };
   for (let j = j0; j < j1; j++) for (let k = k0; k < k1; k++) for (let i = i0; i < i1; i++){
@@ -6988,8 +7037,11 @@ function meshWater(n){
       const q = o + di + dk * D.PX; if (F[q] > 0 || W[q] >= .02) continue;
       const qb = q - PY, lo = F[qb] <= 0 && W[qb] >= .02 ? yb - S + W[qb] * S : bot; if (Math.max(ca, cb) - lo < .03) continue;
       const ta = Math.max(ca, lo), tb = Math.max(cb, lo);
-      if (di){ const X = x + di * h; quad(2, [X, lo, z - h], [X, lo, z + h], [X, tb, z + h], [X, ta, z - h], [z / 2, lo / 5], [z / 2 + .4, lo / 5], [z / 2 + .4, tb / 5], [z / 2, ta / 5]); }
-      else { const Z = z + dk * h; quad(2, [x - h, lo, Z], [x + h, lo, Z], [x + h, tb, Z], [x - h, ta, Z], [x / 2, lo / 5], [x / 2 + .4, lo / 5], [x / 2 + .4, tb / 5], [x / 2, ta / 5]); }
+      const NS = 4, bow = f => Math.pow(f, 1.6) * Math.min(.45, (Math.max(ta, tb) - lo) * .35);
+      for (let s = 0; s < NS; s++){ const f0 = s / NS, f1 = (s + 1) / NS, ya0 = lerp(ta, lo, f0), ya1 = lerp(ta, lo, f1), yb0 = lerp(tb, lo, f0), yb1 = lerp(tb, lo, f1), o0 = bow(f0), o1 = bow(f1);
+        if (di){ const X0 = x + di * (h + o0), X1 = x + di * (h + o1); quad(2, [X1, ya1, z - h], [X1, yb1, z + h], [X0, yb0, z + h], [X0, ya0, z - h], [z / 2, ya1 / 5], [z / 2 + .4, yb1 / 5], [z / 2 + .4, yb0 / 5], [z / 2, ya0 / 5]); }
+        else { const Z0 = z + dk * (h + o0), Z1 = z + dk * (h + o1); quad(2, [x - h, ya1, Z1], [x + h, yb1, Z1], [x + h, yb0, Z0], [x - h, ya0, Z0], [x / 2, ya1 / 5], [x / 2 + .4, yb1 / 5], [x / 2 + .4, yb0 / 5], [x / 2, ya0 / 5]); } }
+      if (Math.max(ta, tb) - lo > .15) pours.push([x + di * (h + bow(1)), lo, z + dk * (h + bow(1)), Math.max(ta, tb) - lo]);
     }
   }
   const old = D.wMesh[n]; if (old){ D.wGrp.remove(old); old.geometry.dispose(); D.wMesh[n] = null; }
@@ -7027,7 +7079,7 @@ function dressDeep(rng){
     } };
   }
   if (D.wGrp){ deepG.remove(D.wGrp); for (const m of D.wMesh) if (m) m.geometry.dispose(); }
-  const NP = D.PX * D.PY * D.PZ; D.W = new Float32Array(NP); D.WS = new Uint8Array(NP); D.WL = new Map(); D.wRiv = new Map(); D.wAct = new Set(); D.wDirty = new Set(); D.wT = 0;
+  const NP = D.PX * D.PY * D.PZ; D.W = new Float32Array(NP); D.WS = new Uint8Array(NP); D.WL = new Map(); D.wRiv = new Map(); D.wAct = new Set(); D.wDirty = new Set(); D.wT = 0; D.wOut = 0; D.wCount = false; D.wK = 1; D.wBudget = 260; D.dryTold = false; D.wPours = {};
   D.wGrp = new THREE.Group(); deepG.add(D.wGrp); D.wMesh = new Array(D.CNX * D.CNY * D.CNZ).fill(null);
   for (const f of D.feats) dressFeat(f, rng);
   if (D.rail) buildRail(rng);
@@ -7364,6 +7416,7 @@ function deepSparkle(p, col){
 }
 function updateDeep(dt){
   const D = DEEP, inD = state.zone === 6;
+  if (inD){ updateSpills(dt); updateLooseRocks(dt); updateWaterSupply(); }
   if (inD && D.theme && D.theme !== 'camp' && D.out && !state.transit){ const a = shaftAt(player.pos.x, player.pos.z); if (a.s < KN.flat + 2.5 && Math.abs(a.lat) < 3.5 && player.pos.y > KN.door.y - 4){ deepThemedExit(); return; } }
   if (!D.built && started) buildDeep();
   const nearDoor = D.nearDoor = Math.hypot(player.pos.x - KN.door.x, player.pos.z - KN.door.z) < 30 && player.pos.y > KN.door.y - 14;
@@ -7895,7 +7948,7 @@ const SNOWFALL = (() => {
 })();
 function updatePeak(dt, t){
   const near = state.zone === 0 && Math.hypot(player.pos.x - ICEPK.x, player.pos.z - ICEPK.z) < 400;
-  peakG.visible = near;
+  peakG.visible = near; updateSkiWorld();
   if (peakG.userData.flag){ const f = peakG.userData.flag, a = f.geometry.attributes.position; for (let i = 0; i < a.count; i++){ const x = a.getX(i) + .8; a.setZ(i, Math.sin(t * 6 - x * 3) * .12 * x); } a.needsUpdate = true; }
   const k = state.zone === 0 ? snowK() : 0, S = SNOWFALL; S.visible = k > .02; S.material.opacity = k * .9;
   if (!S.visible) return;
@@ -7913,7 +7966,7 @@ function updatePeak(dt, t){
 }
 // ============================================================ FEEDBACK (press N: pick what's wrong, say a word if you like, and it's sent with a screenshot and where you were)
 const GAME_VERSION = 'r17';
-const FB = { want: false, shot: null, errors: [], t0: performance.now(), opts: new Set(), ctx: null, wasLocked: false, url: 'http://127.0.0.1:8792', token: '6d9215feccbfe815dcafc683' };
+const FB = { want: false, shot: null, errors: [], t0: performance.now(), opts: new Set(), ctx: null, wasLocked: false, url: 'http://127.0.0.1:8792', token: '1c9225bb5d55838c93d35807' };
 const FB_OPTS = ['Something broke', 'Unclear what to do', 'Too hard', 'Too easy', 'Controls feel off', 'Performance issue', 'Looks wrong', 'Love this'];
 let fbOpen = false;
 function fbErr(m){ FB.errors.push({ t: new Date().toISOString(), gameTime: +(typeof time === 'number' ? time : 0).toFixed(1), m: String(m).slice(0, 400) }); if (FB.errors.length > 15) FB.errors.shift(); }
@@ -8041,69 +8094,118 @@ setInterval(() => {
 //  - lobs DRILL BOMBS that land, flash and blow
 //  - below half health, sends out little DRILL MOLES to nip at your ankles, and everything gets faster
 function modelBaron(){
-  const g = new THREE.Group(), iron = M(0x5e5750), ironL = M(0x8a8278), rust = M(0x7a4a2c), brass = MS(0xc89a3a, { metalness: .9, roughness: .3 });
-  const red = M(0x8a2418), tread = M(0x222020), glass = new THREE.MeshLambertMaterial({ color: 0xffd060, emissive: 0xffa020, emissiveIntensity: 1.2 });
-  const body = new THREE.Group(); body.position.y = 0; g.add(body);
-  // the hull and its treads
-  const hull = mk(lowpoly(new THREE.BoxGeometry(3.2, 1.5, 4.4), .04), iron, body, 0, 1.45, .2);
-  mk(new THREE.BoxGeometry(3.3, .3, 4.5), red, body, 0, 2.25, .2);
-  for (let k = 0; k < 12; k++){ const sd = k < 6 ? -1 : 1; mk(new THREE.SphereGeometry(.07, 6, 4), brass, body, sd * 1.62, 1.75, -1.6 + (k % 6) * .7); }
-  const treads = [];
-  for (const sd of [-1, 1]){
-    mk(new THREE.BoxGeometry(.8, 1.1, 4.8), tread, body, sd * 1.85, .6, .2);
-    for (let k = 0; k < 5; k++){ const w = mk(new THREE.CylinderGeometry(.42, .42, .84, 10), ironL, body, sd * 1.85, .55, -1.6 + k * .9); w.rotation.z = Math.PI / 2; treads.push(w); }
-    mk(new THREE.BoxGeometry(.9, .12, 4.9), ironL, body, sd * 1.85, 1.18, .2);
+  const g = new THREE.Group(), iron = MS(0x5a544e, { metalness: .55, roughness: .55 }), ironD = MS(0x34302c, { metalness: .6, roughness: .6 }), ironL = MS(0x8a8278, { metalness: .6, roughness: .45 });
+  const brass = MS(0xc89a3a, { metalness: .9, roughness: .28 }), copper = MS(0xb8683a, { metalness: .85, roughness: .35 }), red = M(0x8a2418), rubber = M(0x1c1b1a);
+  const glass = new THREE.MeshLambertMaterial({ color: 0xffd060, emissive: 0xffa020, emissiveIntensity: 1.2 }), glow = new THREE.MeshLambertMaterial({ color: 0xff7a20, emissive: 0xff5a10, emissiveIntensity: 1.4 });
+  const body = new THREE.Group(); g.add(body);
+  const rivets = (parent, x0, x1, y, z, n) => { for (let k = 0; k < n; k++) mk(new THREE.SphereGeometry(.045, 6, 4), brass, parent, lerp(x0, x1, n > 1 ? k / (n - 1) : .5), y, z); };
+  // ---- four big wheels on swing arms, the chassis riding high between them
+  const treads = [], WR = 1.25, WY = WR + .02;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]){
+    const wg = new THREE.Group(); wg.position.set(sx * 2.15, WY, sz * 1.75); body.add(wg); treads.push(wg);
+    mk(new THREE.CylinderGeometry(WR, WR, .8, 22), rubber, wg, 0, 0, 0).rotation.z = Math.PI / 2;
+    for (let k = 0; k < 16; k++){ const a = k / 16 * Math.PI * 2, lug = mk(new THREE.BoxGeometry(.86, .14, .3), rubber, wg, 0, Math.cos(a) * (WR + .04), Math.sin(a) * (WR + .04)); lug.rotation.x = -a; }
+    mk(new THREE.CylinderGeometry(.82, .82, .84, 18), ironL, wg, 0, 0, 0).rotation.z = Math.PI / 2;
+    for (const s of [-1, 1]){ mk(new THREE.CylinderGeometry(.74, .74, .04, 18), red, wg, s * .43, 0, 0).rotation.z = Math.PI / 2;
+      mk(new THREE.CylinderGeometry(.26, .3, .18, 10), brass, wg, s * .5, 0, 0).rotation.z = Math.PI / 2;
+      for (let k = 0; k < 6; k++){ const a = k / 6 * Math.PI * 2, sp = mk(new THREE.BoxGeometry(.06, .66, .12), ironD, wg, s * .46, Math.cos(a) * .4, Math.sin(a) * .4); sp.rotation.x = -a; mk(new THREE.SphereGeometry(.05, 6, 4), brass, wg, s * .47, Math.cos(a + .52) * .62, Math.sin(a + .52) * .62); } }
+    // the swing arm and a fat coil spring up to the chassis
+    const arm = mk(new THREE.BoxGeometry(.24, .24, 1.3), ironD, body, sx * 1.62, WY + .15, sz * 1.25); arm.rotation.x = sz * -.2;
+    for (let k = 0; k < 6; k++) mk(new THREE.TorusGeometry(.16, .04, 5, 10), copper, body, sx * 1.62, WY + .45 + k * .12, sz * 1.62).rotation.x = Math.PI / 2;
+    mk(new THREE.BoxGeometry(1.0, .3, .3), ironD, body, sx * 1.78, WY, sz * 1.75);
+    // mudguards over the wheels
+    const guard = mk(new THREE.CylinderGeometry(WR + .22, WR + .22, .95, 16, 1, true, -1.1, 2.2), M(0x5a1810, { side: THREE.DoubleSide }), body, sx * 2.15, WY, sz * 1.75); guard.rotation.z = Math.PI / 2;
   }
-  // the drill: a big ridged cone out the front (-z), on a spinning collar
-  const drill = new THREE.Group(); drill.position.set(0, 1.45, -2.2); body.add(drill);
+  // ---- the hull: a riveted boiler-plate body, red-banded, with a glowing firebox at the back
+  const HY = 2.75;
+  const hull = mk(lowpoly(new THREE.BoxGeometry(3.0, 1.7, 4.6, 2, 2, 3), .015), iron, body, 0, HY, .1);
+  mk(new THREE.BoxGeometry(3.12, .5, 4.72), ironD, body, 0, HY - .95, .1);
+  mk(new THREE.BoxGeometry(3.18, .22, 4.78), red, body, 0, HY + .55, .1);
+  mk(new THREE.BoxGeometry(3.18, .1, 4.78), brass, body, 0, HY + .7, .1);
+  for (const s of [-1, 1]){ for (let k = 0; k < 9; k++){ mk(new THREE.SphereGeometry(.05, 6, 4), brass, body, s * 1.51, HY + .3, -2.0 + k * .52); mk(new THREE.SphereGeometry(.05, 6, 4), brass, body, s * 1.51, HY - .55, -2.0 + k * .52); }
+    for (let k = 0; k < 3; k++) mk(new THREE.BoxGeometry(.06, .9, .9), ironD, body, s * 1.52, HY - .1, -1.4 + k * 1.4);
+    // exhaust pipes along each side
+    mk(new THREE.CylinderGeometry(.1, .1, 3.6, 8), copper, body, s * 1.66, HY + .15, .2).rotation.x = Math.PI / 2;
+    for (let k = 0; k < 3; k++) mk(new THREE.TorusGeometry(.12, .035, 4, 8), brass, body, s * 1.66, HY + .15, -1.2 + k * 1.4); }
+  mk(new THREE.BoxGeometry(1.6, .7, .1), ironD, body, 0, HY - .1, 2.42);
+  for (let k = 0; k < 6; k++) mk(new THREE.BoxGeometry(.08, .5, .06), glow, body, -.6 + k * .24, HY - .1, 2.46);
+  // a big brass gear on each flank, turning with the drill
+  const gears = [];
+  for (const s of [-1, 1]){ const gr = new THREE.Group(); gr.position.set(s * 1.56, HY + .05, -1.55); gr.rotation.z = Math.PI / 2; body.add(gr); gears.push(gr);
+    mk(new THREE.CylinderGeometry(.42, .42, .08, 16), brass, gr, 0, 0, 0); for (let k = 0; k < 10; k++){ const a = k / 10 * Math.PI * 2; mk(new THREE.BoxGeometry(.12, .1, .14), brass, gr, Math.cos(a) * .47, 0, Math.sin(a) * .47).rotation.y = -a; } mk(new THREE.CylinderGeometry(.1, .1, .14, 8), ironD, gr, 0, 0, 0); }
+  // ---- the drill: a big ridged cone out the front (-z), on a spinning collar
+  const drill = new THREE.Group(); drill.position.set(0, HY - .15, -2.3); drill.rotation.x = .12; body.add(drill);
   mk(new THREE.CylinderGeometry(1.1, 1.25, .5, 14), ironL, drill, 0, 0, 0).rotation.x = Math.PI / 2;
+  for (let k = 0; k < 10; k++){ const a = k / 10 * Math.PI * 2; mk(new THREE.SphereGeometry(.06, 6, 4), brass, drill, Math.cos(a) * 1.15, Math.sin(a) * 1.15, -.26); }
   const bit = new THREE.Group(); drill.add(bit);
   const cone = mk(new THREE.ConeGeometry(1.05, 2.8, 14), MS(0xc8ced6, { metalness: .45, roughness: .35 }), bit, 0, 0, -1.6); cone.rotation.x = -Math.PI / 2;
   for (let k = 0; k < 7; k++){ const t = k / 7, r = 1.0 * (1 - t) + .1; const rg = mk(new THREE.TorusGeometry(r, .07, 4, 14), brass, bit, 0, 0, -.4 - t * 2.4); rg.rotation.y = k * .5; rg.rotation.x = .25; }
   const tipM = mk(new THREE.SphereGeometry(.18, 6, 4), MS(0xd0d4da, { metalness: .9 }), bit, 0, 0, -3.0);
-  // the cab: the Baron himself sits up top behind a riveted shield
-  const cab = new THREE.Group(); cab.position.set(0, 2.4, .5); body.add(cab);
-  mk(new THREE.BoxGeometry(1.9, .7, .2), iron, cab, 0, .35, -.9);
-  for (let k = 0; k < 5; k++) mk(new THREE.SphereGeometry(.05, 5, 4), brass, cab, -.8 + k * .4, .62, -1.01);
-  mk(new THREE.BoxGeometry(1.5, .4, 1.2), M(0x5a2a1a), cab, 0, .2, .1);
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.22, .3, 1.2), ironD, body, s * .95, HY + .1, -2.0).rotation.x = .12;
+  for (const s of [-1, 1]){ mk(new THREE.CylinderGeometry(.22, .26, .26, 12), brass, body, s * 1.25, HY + .5, -2.35).rotation.x = Math.PI / 2; mk(new THREE.CircleGeometry(.19, 12), glass, body, s * 1.25, HY + .5, -2.49).rotation.y = Math.PI; }
+  // ---- the cab: an open cockpit with a riveted shield, a padded seat, levers and gauges
+  const cab = new THREE.Group(); cab.position.set(0, HY + .75, .35); body.add(cab);
+  mk(new THREE.BoxGeometry(2.1, .8, .16), iron, cab, 0, .4, -1.0); rivets(cab, -.9, .9, .72, -1.09, 6);
+  mk(new THREE.BoxGeometry(2.2, .08, .26), brass, cab, 0, .82, -1.0);
+  for (const s of [-1, 1]){ mk(new THREE.BoxGeometry(.12, .55, 1.8), iron, cab, s * 1.02, .28, -.1); mk(new THREE.CylinderGeometry(.035, .035, 1.8, 6), brass, cab, s * 1.02, .6, -.1).rotation.x = Math.PI / 2; }
+  mk(new THREE.BoxGeometry(1.3, .3, 1.0), M(0x6a2418), cab, 0, .15, .15);
+  mk(new THREE.BoxGeometry(1.3, 1.1, .22), M(0x6a2418), cab, 0, .7, .65); for (let k = 0; k < 3; k++) mk(new THREE.SphereGeometry(.06, 6, 4), brass, cab, -.4 + k * .4, .95, .53);
+  for (let k = 0; k < 3; k++){ const gp = new THREE.Group(); gp.position.set(-.5 + k * .5, .62, -.92); cab.add(gp); mk(new THREE.CylinderGeometry(.12, .12, .05, 12), brass, gp, 0, 0, 0).rotation.x = Math.PI / 2; mk(new THREE.CircleGeometry(.1, 12), M(0xf0e2c0), gp, 0, 0, .03); mk(new THREE.BoxGeometry(.015, .08, .01), MB(0xc01818), gp, 0, .03, .04).rotation.z = k - 1; }
   const baron = new THREE.Group(); baron.position.set(0, .45, 0); cab.add(baron);
-  const coat = M(0x6a4228), skin = M(0xb89078), fur = M(0x4a3426);
-  const torso = mk(new THREE.SphereGeometry(.62, 12, 10), coat, baron, 0, .5, 0); torso.scale.set(1.15, 1, .9);
-  mk(new THREE.BoxGeometry(.9, .14, .7), M(0x2a1a10), baron, 0, .22, 0);
-  mk(new THREE.BoxGeometry(.2, .14, .05), brass, baron, 0, .22, -.36);
-  const head = new THREE.Group(); head.position.set(0, 1.25, -.05); baron.add(head);
-  mk(new THREE.SphereGeometry(.42, 12, 10), skin, head, 0, 0, 0).scale.set(1.05, .95, 1);
-  const snout = mk(new THREE.SphereGeometry(.2, 10, 8), skin, head, 0, -.12, -.38); snout.scale.set(1.1, .85, 1.3);
-  mk(new THREE.SphereGeometry(.09, 8, 6), M(0xd06a7a), head, 0, -.06, -.62);
-  for (const sd of [-1, 1]) mk(new THREE.BoxGeometry(.07, .12, .03), M(0xf4ecd8), head, sd * .045, -.32, -.48);
-  const jaw = new THREE.Group(); jaw.position.set(0, -.28, -.2); head.add(jaw); mk(new THREE.BoxGeometry(.3, .08, .25), skin, jaw, 0, 0, -.05);
-  // big round goggles with glowing lenses, on a strap; a miner's helmet with its lamp
-  for (const sd of [-1, 1]){ const gg = mk(new THREE.CylinderGeometry(.15, .15, .12, 12), brass, head, sd * .19, .1, -.34); gg.rotation.x = Math.PI / 2; mk(new THREE.CircleGeometry(.11, 12), glass, head, sd * .19, .1, -.405).rotation.y = Math.PI; }
-  mk(new THREE.TorusGeometry(.42, .04, 4, 18), M(0x2a1a10), head, 0, .1, 0).rotation.x = Math.PI / 2;
-  const helm = mk(new THREE.SphereGeometry(.46, 12, 8, 0, Math.PI * 2, 0, 1.3), M(0x7a3a1a), head, 0, .12, .02); helm.scale.set(1.02, .9, 1.05);
-  mk(new THREE.CylinderGeometry(.5, .5, .04, 14), M(0x7a3a1a), head, 0, .12, 0);
-  const hl = mk(new THREE.CylinderGeometry(.08, .1, .1, 8), brass, head, 0, .38, -.36); hl.rotation.x = Math.PI / 2 - .3;
-  mk(new THREE.CircleGeometry(.07, 8), glass, head, 0, .4, -.42).rotation.y = Math.PI;
-  for (const sd of [-1, 1]){ mk(new THREE.SphereGeometry(.1, 6, 5), fur, head, sd * .38, .05, .05); }
-  // arms on the levers; big digging claws
+  // ---- the Baron: a stout mole-man in a long brown coat with brass buttons, goggles and a miner's helmet
+  const coat = M(0x5a3420), coatD = M(0x3e2414), vest = M(0x8a2418), fur = M(0x3a2a20), furL = M(0x6a5444), skin = M(0xd4a08a), nose = M(0xe07888), claw = M(0xf2e8d4);
+  const torso = mk(new THREE.SphereGeometry(.62, 16, 12), coat, baron, 0, .55, 0); torso.scale.set(1.15, 1.05, .92);
+  const belly = mk(new THREE.SphereGeometry(.5, 14, 10), vest, baron, 0, .5, -.22); belly.scale.set(.9, .95, .6);
+  for (let k = 0; k < 4; k++) mk(new THREE.SphereGeometry(.04, 6, 4), brass, baron, 0, .8 - k * .17, -.52 + Math.abs(k - 1.5) * .02);
+  for (const s of [-1, 1]){ const lap = mk(new THREE.BoxGeometry(.22, .5, .04), coatD, baron, s * .25, .78, -.47); lap.rotation.z = s * .35; lap.rotation.x = -.25; }
+  mk(new THREE.TorusGeometry(.62, .06, 5, 20), M(0x2a1a10), baron, 0, .2, -.02).rotation.x = Math.PI / 2;
+  mk(new THREE.BoxGeometry(.24, .17, .06), brass, baron, 0, .2, -.6);
+  for (const s of [-1, 1]){ mk(new THREE.CylinderGeometry(.2, .22, .08, 12), brass, baron, s * .6, 1.05, 0).rotation.z = s * .3; for (let k = 0; k < 6; k++) mk(new THREE.CylinderGeometry(.012, .012, .14, 4), brass, baron, s * (.6 + Math.cos(k) * .17), .96, Math.sin(k) * .17); }
+  const head = new THREE.Group(); head.position.set(0, 1.35, -.05); baron.add(head);
+  mk(new THREE.SphereGeometry(.44, 16, 12), fur, head, 0, 0, 0).scale.set(1.05, .95, 1.05);
+  mk(new THREE.SphereGeometry(.34, 14, 10), furL, head, 0, -.08, -.18).scale.set(1.0, .85, .9);
+  mk(new THREE.SphereGeometry(.2, 12, 10), skin, head, 0, -.14, -.42).scale.set(1.05, .8, 1.35);
+  mk(new THREE.SphereGeometry(.1, 10, 8), nose, head, 0, -.08, -.66).scale.set(1.15, .85, .9);
+  for (const s of [-1, 1]) mk(new THREE.SphereGeometry(.025, 6, 4), M(0x5a2a30), head, s * .04, -.1, -.74);
+  // a bristly moustache, whiskers and two big front teeth
+  for (const s of [-1, 1]) mk(new THREE.ConeGeometry(.07, .34, 6), M(0x2a1e16), head, s * .16, -.24, -.52).rotation.z = s * (Math.PI / 2 + .35);
+  for (const s of [-1, 1]) for (let k = 0; k < 3; k++) mk(new THREE.CylinderGeometry(.006, .006, .42, 3), M(0xe8e0d0), head, s * .3, -.12 + k * .05, -.5).rotation.z = s * (Math.PI / 2 - .15 + k * .15);
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.075, .13, .035), M(0xf6efd8), head, s * .042, -.33, -.54);
+  const jaw = new THREE.Group(); jaw.position.set(0, -.3, -.22); head.add(jaw); mk(new THREE.SphereGeometry(.16, 10, 8), skin, jaw, 0, 0, -.08).scale.set(1.1, .5, 1);
+  // goggles: brass cups with glowing lenses, on a leather strap
+  for (const s of [-1, 1]){ mk(new THREE.CylinderGeometry(.15, .16, .14, 14), brass, head, s * .19, .1, -.38).rotation.x = Math.PI / 2; mk(new THREE.TorusGeometry(.14, .03, 5, 14), copper, head, s * .19, .1, -.455); mk(new THREE.CircleGeometry(.12, 14), glass, head, s * .19, .1, -.46).rotation.y = Math.PI; for (let k = 0; k < 4; k++){ const a = k / 4 * Math.PI * 2 + .4; mk(new THREE.SphereGeometry(.02, 5, 4), ironD, head, s * .19 + Math.cos(a) * .15, .1 + Math.sin(a) * .15, -.45); } }
+  mk(new THREE.BoxGeometry(.1, .05, .06), brass, head, 0, .1, -.44);
+  mk(new THREE.TorusGeometry(.45, .045, 5, 22), M(0x2a1a10), head, 0, .1, 0).rotation.x = Math.PI / 2;
+  // the miner's helmet, riveted, with its lamp
+  mk(new THREE.SphereGeometry(.48, 16, 10, 0, Math.PI * 2, 0, 1.3), M(0x7a3a1a), head, 0, .14, .02).scale.set(1.02, .92, 1.06);
+  mk(new THREE.CylinderGeometry(.55, .55, .05, 18), M(0x6a3216), head, 0, .15, .02);
+  mk(new THREE.TorusGeometry(.47, .03, 4, 18), brass, head, 0, .18, .02).rotation.x = Math.PI / 2;
+  mk(new THREE.BoxGeometry(.06, .42, .7), M(0x8a4a22), head, 0, .45, .02);
+  mk(new THREE.CylinderGeometry(.09, .11, .12, 10), brass, head, 0, .42, -.4).rotation.x = Math.PI / 2 - .3;
+  mk(new THREE.CircleGeometry(.08, 10), glass, head, 0, .44, -.47).rotation.y = Math.PI;
+  for (const s of [-1, 1]){ mk(new THREE.SphereGeometry(.1, 8, 6), fur, head, s * .4, .02, .08).scale.set(.6, 1, 1); mk(new THREE.SphereGeometry(.055, 6, 4), skin, head, s * .42, .02, .04).scale.set(.5, 1, 1); }
+  // arms in coat sleeves with brass cuffs, big digging paws on the levers
   const arms = [];
-  for (const sd of [-1, 1]){
-    const sh = new THREE.Group(); sh.position.set(sd * .62, .75, -.05); baron.add(sh);
-    const up = mk(new THREE.CylinderGeometry(.13, .15, .55, 8), coat, sh, 0, -.25, -.1); up.rotation.x = .9;
-    const paw = mk(new THREE.SphereGeometry(.17, 8, 6), skin, sh, 0, -.42, -.42); paw.scale.set(1.2, .7, 1.2);
-    for (let c = 0; c < 3; c++){ const cl = mk(new THREE.ConeGeometry(.035, .2, 4), M(0xf0e8d8), sh, (c - 1) * .08, -.45, -.58); cl.rotation.x = -1.4; }
-    const lever = mk(new THREE.CylinderGeometry(.03, .03, .6, 5), ironL, cab, sd * .45, .25, -.55); lever.rotation.x = -.4;
-    arms.push({ sh, paw, lever, sd });
+  for (const s of [-1, 1]){
+    const sh = new THREE.Group(); sh.position.set(s * .64, .85, -.05); baron.add(sh);
+    mk(new THREE.SphereGeometry(.19, 10, 8), coat, sh, 0, 0, 0);
+    mk(new THREE.CylinderGeometry(.15, .17, .5, 10), coat, sh, 0, -.2, -.14).rotation.x = .75;
+    mk(new THREE.CylinderGeometry(.13, .15, .42, 10), coat, sh, 0, -.38, -.42).rotation.x = 1.35;
+    mk(new THREE.TorusGeometry(.14, .035, 5, 12), brass, sh, 0, -.4, -.6).rotation.x = Math.PI / 2 - .2;
+    const paw = mk(new THREE.SphereGeometry(.19, 10, 8), skin, sh, 0, -.42, -.72); paw.scale.set(1.25, .7, 1.1);
+    for (let c = 0; c < 4; c++) mk(new THREE.ConeGeometry(.04, .24, 5), claw, sh, (c - 1.5) * .08, -.46, -.88).rotation.x = -1.35;
+    const lever = new THREE.Group(); lever.position.set(s * .42, .1, -.75); cab.add(lever); mk(new THREE.CylinderGeometry(.035, .035, .7, 6), ironL, lever, 0, .3, 0).rotation.x = -.35; mk(new THREE.SphereGeometry(.07, 8, 6), red, lever, 0, .62, -.12);
+    arms.push({ sh, paw, lever, sd: s });
   }
-  // smokestacks and headlamps
+  // ---- smokestacks with spark arrestors, a whistle, and his pennant
   const stacks = [];
-  for (const sd of [-1, 1]){ const s = mk(new THREE.CylinderGeometry(.18, .22, 1.6, 8), iron, body, sd * .9, 3.0, 2.0); stacks.push(s); mk(new THREE.TorusGeometry(.22, .05, 4, 10), brass, body, sd * .9, 3.8, 2.0).rotation.x = Math.PI / 2; }
-  for (const sd of [-1, 1]){ mk(new THREE.CylinderGeometry(.2, .24, .2, 10), brass, body, sd * 1.25, 2.05, -1.95).rotation.x = Math.PI / 2; mk(new THREE.CircleGeometry(.17, 10), glass, body, sd * 1.25, 2.05, -2.06).rotation.y = Math.PI; }
-  // a pennant
-  mk(new THREE.CylinderGeometry(.03, .03, 1.6, 5), ironL, body, -1.3, 3.0, 2.3);
-  const flag = mk(new THREE.PlaneGeometry(.8, .45), new THREE.MeshLambertMaterial({ color: 0x8a2418, side: THREE.DoubleSide }), body, -.9, 3.55, 2.3);
+  for (const s of [-1, 1]){ const st = mk(new THREE.CylinderGeometry(.2, .26, 1.9, 10), ironD, body, s * .95, HY + 1.6, 1.95); stacks.push(st); mk(new THREE.CylinderGeometry(.34, .22, .35, 10), ironD, body, s * .95, HY + 2.7, 1.95); mk(new THREE.TorusGeometry(.34, .05, 5, 12), brass, body, s * .95, HY + 2.88, 1.95).rotation.x = Math.PI / 2; for (let k = 0; k < 2; k++) mk(new THREE.TorusGeometry(.24, .04, 4, 10), brass, body, s * .95, HY + 1.0 + k * .7, 1.95).rotation.x = Math.PI / 2; }
+  mk(new THREE.CylinderGeometry(.06, .08, .4, 8), brass, body, 0, HY + 1.0, 2.1); mk(new THREE.ConeGeometry(.1, .12, 8), brass, body, 0, HY + 1.25, 2.1);
+  mk(new THREE.CylinderGeometry(.035, .035, 2.2, 6), ironL, body, -1.3, HY + 1.6, 2.2);
+  const flag = mk(new THREE.PlaneGeometry(.9, .5), new THREE.MeshLambertMaterial({ color: 0x8a2418, side: THREE.DoubleSide }), body, -.85, HY + 2.4, 2.2);
+  mk(new THREE.SphereGeometry(.07, 6, 5), brass, body, -1.3, HY + 2.72, 2.2);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  return { g, body, drill, bit, cab, baron, head, jaw, arms, legs: [], treads, stacks, flag, tipM, height: 4.4, hits: [{ o: hull, r: 2.3, k: 1 }, { o: head, r: .75, k: 1.6 }, { o: torso, r: .75, k: 1.3 }, { o: tipM, r: 1.2, k: .5, armour: true }] };
+  return { g, body, drill, bit, cab, baron, head, jaw, arms, legs: [], treads, gears, stacks, flag, tipM, height: 5.8, hits: [{ o: hull, r: 2.4, k: 1 }, { o: head, r: .75, k: 1.6 }, { o: torso, r: .8, k: 1.3 }, { o: tipM, r: 1.2, k: .5, armour: true }] };
 }
 BOSS_DEFS.baron = { name: 'The Drill Baron', size: 1.15, hp: 3200, speed: 6, sprint: 8, reach: 4.2, dmg: 26, r: 2, model: modelBaron, reward: 2500, init: b => { b.state = 'rise'; b.t = 0; b.cd = { charge: 4, burrow: 12, bombs: 7, bots: 0, grind: 0 }; b.vuln = 0; b.phase = 1; b.spin = 0; } };
 const MINIONS = [], DBOMBS = [], CRACKS = [];
@@ -8197,7 +8299,7 @@ function updateBaron(b, dt){
   }
   // the drill spins, the treads roll, the smoke puffs, the Baron bobs on his seat
   b.spin = lerp(b.spin, spin, Math.min(1, dt * 4)); m.bit.rotation.z += b.spin * dt;
-  for (const w of m.treads) w.rotation.x = -(b.roll || 0) * 2.4;
+  for (const w of m.treads) w.rotation.x = -(b.roll || 0) * 1.1; if (m.gears) for (const gr of m.gears) gr.rotation.y += b.spin * dt * .1;
   m.flag.rotation.y = Math.sin(b.t * 6) * .3;
   m.baron.position.y = .45 + Math.abs(Math.sin(b.t * 7)) * .04; m.head.rotation.y = Math.sin(b.t * .9) * .25;
   if (b.vuln > 0){ m.head.rotation.z = Math.sin(b.t * 18) * .25; }
@@ -8249,14 +8351,15 @@ function updateBaronStuff(dt){
   for (let i = CRACKS.length; i--;){ const c = CRACKS[i]; c.t += dt; c.ring.material.opacity = .4 + Math.sin(c.t * 22) * .4; c.ring.scale.setScalar(1 + Math.sin(c.t * 22) * .03); if (c.t > c.life){ scene.remove(c.g); CRACKS.splice(i, 1); } }
 }
 
-// ============================================================ THE FORGE (Pebble Creek): melt ore in the big pot, pour it into a mould and hammer
-// it into a weapon. How well you work the bellows, the pour and the hammer decides how good the weapon comes out.
+// ============================================================ THE FORGE (Pebble Creek): a real forge you work with your hands. Toss ore into the big pot,
+// pump the bellows to keep the fire in the right heat while it melts, tip the pot with the wheel to pour a mould, hammer the hot casting on the
+// anvil, and quench it in the barrel. How well you do each part decides how good the weapon comes out.
 const FORGE = { x: 15, z: -12 };
 const METALS = {
-  copper: { name: 'Copper', mult: 1, band: [.40, .58], col: 0xd9772b, css: '#e07a2e', hard: 1 },
-  iron: { name: 'Iron', mult: 1.4, band: [.55, .70], col: 0xa4aab2, css: '#c4cad2', hard: 1.25 },
-  steel: { name: 'Steel', mult: 1.9, band: [.68, .80], col: 0xd2ecff, css: '#9fd8ff', hard: 1.5 },
-  gold: { name: 'Gold', mult: 2.4, band: [.34, .45], col: 0xffcf4a, css: '#ffcf4a', hard: 1.7 },
+  copper: { name: 'Copper', mult: 1, band: [.40, .53], col: 0xd9772b, css: '#e07a2e', hard: 1 },
+  iron: { name: 'Iron', mult: 1.4, band: [.53, .64], col: 0xa4aab2, css: '#c4cad2', hard: 1.25 },
+  steel: { name: 'Steel', mult: 1.9, band: [.65, .74], col: 0xd2ecff, css: '#9fd8ff', hard: 1.5 },
+  gold: { name: 'Gold', mult: 2.4, band: [.33, .42], col: 0xffcf4a, css: '#ffcf4a', hard: 1.7 },
 };
 const BLUEPRINTS = {
   sword: { name: 'Sword', need: 3, dmg: 70, dur: .5, note: 'Quick slashes' },
@@ -8306,82 +8409,315 @@ function rebuildForgedVM(){
   const m = weaponModel(w); m.traverse(o => o.castShadow = false); m.position.y = -.12; m.scale.setScalar(w.type === 'sword' ? .66 : .62); t.add(m);
 }
 
+
+// the little smithing hammer you pick up off the anvil stump
+TOOLS.smith = { r: .6, pow: .6, vein: .4, dmg: 20, dur: .42 };
+REST.smith = { p: [.36, -.42, -.55], r: [-.5, Math.PI + .8, -.25] }; SWINGS.smith = SWINGS.pick;
+vm.tools.smith = (() => { const g = new THREE.Group(), w = M(0x6a4a2c), ir = MS(0x3a3a3e, { metalness: .8, roughness: .4 });
+  mk(new THREE.CylinderGeometry(.022, .026, .46, 6), w, g, 0, .23, 0); mk(new THREE.BoxGeometry(.09, .09, .2), ir, g, 0, .47, .03);
+  mk(new THREE.CylinderGeometry(.05, .05, .02, 8), ir, g, 0, .47, .14).rotation.x = Math.PI / 2; g.visible = false; g.position.y = -.05; vm.right.add(g); g.traverse(o => o.castShadow = false); return g; })();
+
 // ---------------------------------------------------------------- the forge in Pebble Creek
 const FORGE_W = (() => {
   const g = new THREE.Group(), rot = Math.atan2(FIRE.x - FORGE.x, FIRE.z - FORGE.z);
-  const brick = [M(0x7a6458), M(0x6a564a), M(0x86705f)], iron = MS(0x2e2c2a, { metalness: .7, roughness: .55 }), ironL = MS(0x4a4640, { metalness: .7, roughness: .5 });
-  // the furnace: a round stone base with a glowing firebox
-  const base = mk(lowpoly(new THREE.CylinderGeometry(1.55, 1.85, 1.5, 12, 2), .05), brick[0], g, 0, .75, 0);
+  const brick = [M(0x7a6458), M(0x6a564a), M(0x86705f)], iron = MS(0x2e2c2a, { metalness: .7, roughness: .55 }), ironL = MS(0x4a4640, { metalness: .7, roughness: .5 }), wood = M(0x5a3a22);
+  // the furnace: a round stone base with the firebox on the bellows side
+  mk(lowpoly(new THREE.CylinderGeometry(1.55, 1.85, 1.5, 12, 2), .05), brick[0], g, 0, .75, 0);
   for (let k = 0; k < 14; k++){ const a = k / 14 * 6.28; mk(new THREE.BoxGeometry(.5, .22, .14), pick(brick), g, Math.sin(a) * 1.82, .2 + (k % 3) * .45, Math.cos(a) * 1.82).rotation.y = a; }
-  const fireBox = mk(new THREE.BoxGeometry(.9, .6, .1), glowM(0xff6a1a, 1.4), g, 0, .55, 1.62); void fireBox;
-  mk(new THREE.BoxGeometry(1.15, .14, .3), ironL, g, 0, .92, 1.6);
-  // the giant pot
+  const fireMat = new THREE.MeshLambertMaterial({ color: 0xff6a1a, emissive: 0xff6a1a, emissiveIntensity: .6 });
+  const fireBox = mk(new THREE.BoxGeometry(.1, .6, .9), fireMat, g, -1.66, .55, .35);
+  mk(new THREE.BoxGeometry(.3, .14, 1.15), ironL, g, -1.64, .92, .35);
+  const flames = []; for (let k = 0; k < 5; k++){ const f = mk(new THREE.ConeGeometry(.09, .4, 5), new THREE.MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: .8 }), g, -1.72, .45, .05 + k * .15); flames.push(f); }
+  // the giant pot hangs on a pivot at its front lip, so the wheel tips it forward to pour from the spout
+  const pivot = new THREE.Group(); pivot.position.set(0, 2.6, 1.9); g.add(pivot);
+  const potG = new THREE.Group(); potG.position.set(0, -1.15, -1.9); potG.scale.setScalar(.86); pivot.add(potG);
   const pts = []; for (let i = 0; i <= 12; i++){ const t = i / 12; pts.push(new THREE.Vector2(.55 + Math.sin(t * Math.PI * .75) * .95 + t * .2, t * 1.5)); }
-  const pot = mk(new THREE.LatheGeometry(pts, 18), MS(0x2a2826, { metalness: .6, roughness: .6, side: THREE.DoubleSide }), g, 0, 1.45, 0);
-  mk(new THREE.TorusGeometry(1.48, .1, 6, 22), ironL, g, 0, 2.95, 0).rotation.x = Math.PI / 2;
-  for (let k = 0; k < 3; k++) mk(new THREE.TorusGeometry(1.42 - k * .02, .05, 5, 22), ironL, g, 0, 1.9 + k * .35, 0).rotation.x = Math.PI / 2;
-  const melt = mk(new THREE.CircleGeometry(1.38, 20), glowM(0xff8a20, 1.5), g, 0, 2.7, 0); melt.rotation.x = -Math.PI / 2;
-  const crust = []; for (let k = 0; k < 7; k++){ const c = mk(new THREE.DodecahedronGeometry(mr(.1, .2), 0), M(0x3a2a22), g, mr(-.9, .9), 2.72, mr(-.9, .9)); c.scale.y = .4; crust.push(c); }
-  // spout and two handles, and the chain hoist it hangs from
-  const sp = mk(new THREE.CylinderGeometry(.12, .2, .6, 8, 1, true), iron, g, 0, 2.8, 1.55); sp.rotation.x = 1.2;
-  for (const s of [-1, 1]){ const h = mk(new THREE.TorusGeometry(.25, .05, 5, 10, Math.PI), ironL, g, s * 1.6, 2.6, 0); h.rotation.y = Math.PI / 2; }
-  for (const s of [-1, 1]){ const post = mk(new THREE.BoxGeometry(.22, 4.6, .22), M(0x5a3a22), g, s * 2.2, 2.3, -.3); void post; }
-  mk(new THREE.BoxGeometry(4.8, .26, .3), M(0x5a3a22), g, 0, 4.6, -.3);
-  for (let k = 0; k < 6; k++) mk(new THREE.TorusGeometry(.07, .022, 4, 8), ironL, g, 0, 4.4 - k * .14, -.3).rotation.y = k % 2 ? Math.PI / 2 : 0;
+  mk(new THREE.LatheGeometry(pts, 18), MS(0x2a2826, { metalness: .6, roughness: .6, side: THREE.DoubleSide }), potG, 0, 0, 0);
+  mk(new THREE.TorusGeometry(1.48, .1, 6, 22), ironL, potG, 0, 1.5, 0).rotation.x = Math.PI / 2;
+  for (let k = 0; k < 3; k++) mk(new THREE.TorusGeometry(1.42 - k * .02, .05, 5, 22), ironL, potG, 0, .45 + k * .35, 0).rotation.x = Math.PI / 2;
+  const meltMat = new THREE.MeshLambertMaterial({ color: 0x2a2220, emissive: 0xff8a20, emissiveIntensity: 0 });
+  mk(new THREE.CircleGeometry(1.5, 20), M(0x1a1412), potG, 0, .9, 0).rotation.x = -Math.PI / 2;
+  const melt = mk(new THREE.CircleGeometry(1.5, 20), meltMat, potG, 0, .95, 0); melt.rotation.x = -Math.PI / 2;
+  const spout = mk(new THREE.BoxGeometry(.36, .07, 1.7), iron, potG, 0, 1.42, 2.1);
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.06, .2, 1.7), iron, potG, s * .18, 1.5, 2.1);
+  mk(new THREE.BoxGeometry(.3, .02, 1.5), new THREE.MeshLambertMaterial({ color: 0x2a1a10, emissive: 0xff7a20, emissiveIntensity: .3 }), potG, 0, 1.47, 2.15);
+  for (const s of [-1, 1]){ const h = mk(new THREE.TorusGeometry(.25, .05, 5, 10, Math.PI), ironL, potG, s * 1.6, 1.15, 0); h.rotation.y = Math.PI / 2; }
+  // the frame it hangs in, the pouring wheel on the right post
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.22, 4.6, .22), wood, g, s * 2.2, 2.3, 1.9);
+  mk(new THREE.BoxGeometry(4.8, .26, .3), wood, g, 0, 4.6, 1.9);
+  for (const s of [-1, 1]) mk(new THREE.CylinderGeometry(.07, .07, 1.0, 8), ironL, g, s * 1.75, 2.6, 1.9).rotation.z = Math.PI / 2;
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.08, .08, 1.95), ironL, potG, s * 1.45, 1.35, .95);
+  const wheel = new THREE.Group(); wheel.position.set(2.45, 2.6, 1.9); g.add(wheel);
+  { const rim = mk(new THREE.TorusGeometry(.55, .045, 6, 18), ironL, wheel, 0, 0, 0); rim.rotation.y = Math.PI / 2; for (let k = 0; k < 6; k++){ const sp = mk(new THREE.BoxGeometry(.04, 1.08, .04), ironL, wheel, 0, 0, 0); sp.rotation.x = k / 6 * Math.PI; } for (let k = 0; k < 6; k++){ const a = k / 6 * 6.28, hd = mk(new THREE.CylinderGeometry(.03, .03, .18, 6), wood, wheel, .1, Math.cos(a) * .58, Math.sin(a) * .58); hd.rotation.z = Math.PI / 2; } }
   // the chimney behind, with a hood
   mk(lowpoly(new THREE.BoxGeometry(1.1, 5.4, 1.1), .03), brick[1], g, 0, 2.7, -2.1);
   mk(new THREE.CylinderGeometry(.55, .45, .4, 4), brick[2], g, 0, 5.55, -2.1).rotation.y = Math.PI / 4;
-  // the bellows
-  const bel = new THREE.Group(); bel.position.set(-2.15, .7, .6); bel.rotation.y = -.6; g.add(bel);
-  const bTop = mk(new THREE.BoxGeometry(.7, .06, 1.1), M(0x6a4a2c), bel, 0, .28, 0), bBot = mk(new THREE.BoxGeometry(.7, .06, 1.1), M(0x6a4a2c), bel, 0, -.1, 0); void bBot;
-  const bag = mk(new THREE.BoxGeometry(.6, .34, .95), M(0x4a2e1c), bel, 0, .09, 0);
-  const noz = mk(new THREE.CylinderGeometry(.04, .07, .6, 6), ironL, bel, 0, .09, .75); noz.rotation.x = Math.PI / 2;
-  mk(new THREE.CylinderGeometry(.03, .03, .5, 6), M(0x5a3a22), bel, 0, .3, -.75).rotation.x = Math.PI / 2;
-  // the anvil on its stump, the quench barrel and the coal heap
-  const anv = new THREE.Group(); anv.position.set(2.7, 0, 1.4); anv.rotation.y = .4; g.add(anv);
+  // the bellows, nozzle into the firebox, with a long handle you pump
+  // a timber stage on the bellows side, with steps up to it, so you can see down into the pot while you work the fire
+  const DECK = 1.75, deck = new THREE.Group(); g.add(deck);
+  mk(new THREE.BoxGeometry(2.0, .12, 2.6), M(0x7a5432), deck, -2.85, DECK - .06, .35);
+  for (let k = 0; k < 7; k++) mk(new THREE.BoxGeometry(.02, .125, 2.6), M(0x4a3020), deck, -3.8 + k * .3, DECK - .055, .35);
+  for (const [x, z] of [[-3.75, -.85], [-3.75, 1.55], [-1.95, -.85], [-1.95, 1.55]]) mk(new THREE.BoxGeometry(.16, DECK, .16), wood, deck, x, DECK / 2, z);
+  for (const z of [-.95, 1.65]){ mk(new THREE.BoxGeometry(2.0, .07, .07), wood, deck, -2.85, DECK + .9, z); for (const x of [-3.75, -2.85, -1.95]) mk(new THREE.BoxGeometry(.07, .9, .07), wood, deck, x, DECK + .45, z); }
+  for (let k = 1; k <= 4; k++){ const top = DECK * (1 - k / 5), x = -3.85 - k * .32; mk(new THREE.BoxGeometry(.34, .08, 1.1), M(0x7a5432), deck, x, top - .04, .35); for (const z of [-.18, .88]) mk(new THREE.BoxGeometry(.1, top, .1), wood, deck, x, top / 2, z); }
+  const bel = new THREE.Group(); bel.position.set(-2.75, DECK + .2, .35); bel.rotation.y = Math.PI / 2; g.add(bel);
+  const bTop = mk(new THREE.BoxGeometry(.7, .06, 1.1), M(0x6a4a2c), bel, 0, .34, 0); mk(new THREE.BoxGeometry(.7, .06, 1.1), M(0x6a4a2c), bel, 0, -.1, 0);
+  const bag = mk(new THREE.BoxGeometry(.6, .4, .95), M(0x4a2e1c), bel, 0, .12, 0);
+  mk(new THREE.CylinderGeometry(.04, .08, .6, 6), ironL, bel, 0, .1, .78).rotation.x = Math.PI / 2;
+  mk(new THREE.CylinderGeometry(.07, .07, DECK + .3 - .55, 7), ironL, g, -1.85, (DECK + .3 + .55) / 2, .35);
+  const bHandle = mk(new THREE.BoxGeometry(.06, .06, .9), wood, bel, 0, .38, -.85);
+  // the heat gauge on a post by the bellows: a dial with the right heat for the metal in the pot marked in green
+  const gauge = new THREE.Group(); gauge.position.set(-2.0, DECK + .95, -.62); gauge.rotation.y = -Math.PI / 2 - .5; g.add(gauge);
+  mk(new THREE.BoxGeometry(.08, .95, .08), wood, g, -1.95, DECK + .45, -.7);
+  const dialC = document.createElement('canvas'); dialC.width = dialC.height = 256; const dialT = new THREE.CanvasTexture(dialC);
+  mk(new THREE.CylinderGeometry(.36, .36, .08, 20), MS(0x6a5030, { metalness: .6, roughness: .4 }), gauge, 0, 0, -.02).rotation.x = Math.PI / 2;
+  mk(new THREE.CircleGeometry(.32, 24), new THREE.MeshBasicMaterial({ map: dialT }), gauge, 0, 0, .025);
+  const needle = new THREE.Group(); needle.position.z = .04; gauge.add(needle); mk(new THREE.BoxGeometry(.02, .27, .01), MB(0xc01818), needle, 0, .12, 0); mk(new THREE.CylinderGeometry(.03, .03, .02, 8), MB(0x222222), needle, 0, 0, .005).rotation.x = Math.PI / 2;
+  // the mould table in front: a carriage of three sand moulds that slides the one you pick under the spout
+  const table = new THREE.Group(); table.position.set(0, 0, 2.55); g.add(table);
+  for (const [x, z] of [[-1.3, -.35], [1.3, -.35], [-1.3, .35], [1.3, .35]]) mk(new THREE.BoxGeometry(.12, .8, .12), wood, table, x, .4, z);
+  mk(new THREE.BoxGeometry(2.8, .1, .9), wood, table, 0, .82, 0);
+  const carriage = new THREE.Group(); carriage.position.y = .87; table.add(carriage);
+  const MOULDS = {};
+  ['sword', 'axe', 'hammer'].forEach((type, i) => {
+    const mg = new THREE.Group(); mg.position.x = (i - 1) * 1.0; carriage.add(mg);
+    mk(new THREE.BoxGeometry(.92, .16, .66), M(0x9a8060), mg, 0, .08, 0);
+    mk(new THREE.BoxGeometry(.94, .05, .68), wood, mg, 0, -.02, 0);
+    const cav = new THREE.Group(); cav.position.y = .162; mg.add(cav);
+    const parts = type === 'sword' ? [[.78, .07, .03, 0], [.05, .2, -.38, 0], [.16, .05, -.48, 0]] : type === 'axe' ? [[.8, .05, -.02, 0], [.18, .36, .3, 0]] : [[.78, .05, -.05, 0], [.2, .3, .3, 0]];
+    const dark = M(0x4a3a28), hotMat = new THREE.MeshLambertMaterial({ color: 0x404040, emissive: 0xff7a20, emissiveIntensity: 1.4 });
+    const fill = new THREE.Group(); fill.visible = false; fill.position.x = -.47; cav.add(fill);
+    for (const [w, d, x] of parts){ mk(new THREE.BoxGeometry(w, .012, d), dark, cav, x, 0, 0); mk(new THREE.BoxGeometry(w * .96, .04, d * .9), hotMat, fill, x + .47, .014, 0); }
+    const line = mk(new THREE.BoxGeometry(.01, .02, .66), MB(0xffcf6a), mg, ({ sword: .4, axe: .39, hammer: .4 })[type], .17, 0);
+    const lbl = canvasTex(128, 40, (c, w, h) => { c.fillStyle = '#2a1408'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd27a'; c.font = "bold 22px 'Lilita One', Nunito, sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(BLUEPRINTS[type].name.toUpperCase() + ' · ' + BLUEPRINTS[type].need, w / 2, h / 2 + 1); });
+    mk(new THREE.PlaneGeometry(.5, .15), new THREE.MeshBasicMaterial({ map: lbl }), mg, 0, .09, .335);
+    const puddle = mk(new THREE.CircleGeometry(.2, 10), hotMat, mg, .5, .165, .2); puddle.rotation.x = -Math.PI / 2; puddle.visible = false;
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(.95, .4, .7), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = .15; mg.add(hit);
+    hit.userData.interact = { prompt: () => mouldPrompt(type), use: () => mouldUse(type) }; INTER[0].push(hit);
+    MOULDS[type] = { g: mg, x: (i - 1) * 1.0, fill, hotMat, line, puddle, line0: line.position.x };
+  });
+  // the stream of metal from the spout down to the mould
+  const streamMat = new THREE.MeshBasicMaterial({ color: 0xffa040 });
+  const stream = mk(new THREE.CylinderGeometry(.045, .06, 1, 6), streamMat, g, 0, 0, 0); stream.visible = false;
+  // the anvil on its stump (the smithing hammer leans on it), the quench barrel and the coal heap
+  const anv = new THREE.Group(); anv.position.set(2.9, 0, 3.4); anv.rotation.y = .4; g.add(anv);
   mk(new THREE.CylinderGeometry(.42, .48, .7, 10), M(0x6e4a2c), anv, 0, .35, 0);
   mk(new THREE.BoxGeometry(.4, .2, .3), iron, anv, 0, .8, 0); mk(new THREE.BoxGeometry(.3, .14, .22), iron, anv, 0, .96, 0);
   mk(new THREE.BoxGeometry(.48, .14, .8), iron, anv, 0, 1.1, 0);
   const horn = mk(new THREE.ConeGeometry(.12, .45, 8), iron, anv, 0, 1.1, .6); horn.rotation.x = Math.PI / 2;
-  const tongs = mk(new THREE.BoxGeometry(.04, .03, .7), ironL, anv, .15, 1.19, -.1); tongs.rotation.y = .3;
-  const sm = mk(new THREE.BoxGeometry(.14, .14, .26), iron, anv, -.1, 1.25, .1); mk(new THREE.CylinderGeometry(.025, .025, .5, 5), M(0x5a3a22), anv, -.1, 1.25, -.2).rotation.x = Math.PI / 2; void sm;
-  const bar = new THREE.Group(); bar.position.set(-2.6, 0, 1.5); g.add(bar);
+  const restHammer = new THREE.Group(); restHammer.position.set(.38, .35, -.15); restHammer.rotation.z = .35; anv.add(restHammer);
+  mk(new THREE.CylinderGeometry(.022, .026, .5, 6), wood, restHammer, 0, 0, 0); mk(new THREE.BoxGeometry(.1, .1, .22), ironL, restHammer, 0, .27, 0);
+  const blankG = new THREE.Group(); blankG.position.set(0, 1.19, 0); anv.add(blankG);
+  const spot = mk(new THREE.SphereGeometry(.045, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff6c0, transparent: true, opacity: .95 }), blankG, 0, .03, 0); spot.visible = false;
+  const anvHit = new THREE.Mesh(new THREE.BoxGeometry(.7, 1.4, 1.4), new THREE.MeshBasicMaterial({ visible: false })); anvHit.position.y = .7; anv.add(anvHit);
+  anvHit.userData.interact = { prompt: () => anvilPrompt(), use: () => anvilUse() }; INTER[0].push(anvHit);
+  const blankHit = new THREE.Mesh(new THREE.BoxGeometry(.34, .1, 1.0), new THREE.MeshBasicMaterial({ visible: false })); blankHit.position.y = .04; blankG.add(blankHit);
+  const bar = new THREE.Group(); bar.position.set(-2.9, 0, 3.0); g.add(bar);
   mk(new THREE.CylinderGeometry(.42, .38, .8, 12), M(0x6a4a2c), bar, 0, .4, 0); for (const y of [.15, .65]) mk(new THREE.TorusGeometry(.42, .03, 4, 14), ironL, bar, 0, y, 0).rotation.x = Math.PI / 2;
   mk(new THREE.CircleGeometry(.38, 12), new THREE.MeshLambertMaterial({ color: 0x2a4a58, emissive: 0x081418 }), bar, 0, .76, 0).rotation.x = -Math.PI / 2;
-  for (let k = 0; k < 16; k++){ const c = mk(new THREE.DodecahedronGeometry(mr(.12, .22), 0), M(0x1c1d21), g, -2.4 + mr(-.5, .5), mr(.05, .3), -1.3 + mr(-.4, .4)); c.rotation.set(mr(0, 6), mr(0, 6), 0); }
-  // the weapon rack: the weapons you've made hang here
-  const rack = new THREE.Group(); rack.position.set(2.6, 0, -1.4); rack.rotation.y = -.5; g.add(rack);
-  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.12, 1.9, .12), M(0x5a3a22), rack, s * 1, .95, 0);
-  for (const y of [.5, 1.6]) mk(new THREE.BoxGeometry(2.2, .1, .12), M(0x5a3a22), rack, 0, y, 0);
+  const barHit = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, 1.1, 8), new THREE.MeshBasicMaterial({ visible: false })); barHit.position.y = .55; bar.add(barHit);
+  barHit.userData.interact = { prompt: () => quenchPrompt(), use: () => quenchUse() }; INTER[0].push(barHit);
+  const coal = new THREE.Group(); coal.position.set(-2.6, 0, -1.4); g.add(coal);
+  for (let k = 0; k < 16; k++){ const c = mk(new THREE.DodecahedronGeometry(mr(.12, .22), 0), M(0x1c1d21), coal, mr(-.5, .5), mr(.05, .3), mr(-.4, .4)); c.rotation.set(mr(0, 6), mr(0, 6), 0); }
+  const shovel = mk(new THREE.BoxGeometry(.04, 1.1, .04), wood, coal, .45, .55, .2); shovel.rotation.z = -.3;
+  const coalHit = new THREE.Mesh(new THREE.BoxGeometry(1.3, .8, 1.1), new THREE.MeshBasicMaterial({ visible: false })); coalHit.position.y = .3; coal.add(coalHit);
+  coalHit.userData.interact = { prompt: () => satchelCount('coal') ? `<b>[E]</b> Shovel a lump of coal into the fire <small>(${satchelCount('coal')} in your satchel)</small>` : 'Coal makes the fire hold its heat. <small>(you have none)</small>', use: () => coalUse() }; INTER[0].push(coalHit);
+  // the weapon rack: the weapons you've made hang here; take one down to carry it
+  const rack = new THREE.Group(); rack.position.set(2.7, 0, -1.2); rack.rotation.y = -.5; g.add(rack);
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.12, 1.9, .12), wood, rack, s * 1, .95, 0);
+  for (const y of [.5, 1.6]) mk(new THREE.BoxGeometry(2.2, .1, .12), wood, rack, 0, y, 0);
   const shown = new THREE.Group(); rack.add(shown);
+  for (let i = 0; i < 4; i++){ const h = new THREE.Mesh(new THREE.BoxGeometry(.45, 1.3, .4), new THREE.MeshBasicMaterial({ visible: false })); h.position.set(-.75 + i * .5, .95, .1); rack.add(h);
+    h.userData.interact = { prompt: () => rackPrompt(i), use: () => rackUse(i) }; INTER[0].push(h); }
+  // the scrap crate: melt a weapon you don't want back down for cash
+  const crate = new THREE.Group(); crate.position.set(3.9, 0, .2); crate.rotation.y = -.3; g.add(crate);
+  mk(new THREE.BoxGeometry(.8, .6, .6), M(0x7a5232), crate, 0, .3, 0); for (const y of [.12, .48]) mk(new THREE.BoxGeometry(.82, .06, .62), M(0x5a3a22), crate, 0, y, 0);
+  const sct = canvasTex(160, 48, (c, w, h) => { c.fillStyle = '#2a1408'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd27a'; c.font = "bold 28px 'Lilita One', Nunito, sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SCRAP', w / 2, h / 2 + 2); });
+  mk(new THREE.PlaneGeometry(.5, .15), new THREE.MeshBasicMaterial({ map: sct }), crate, 0, .32, .305);
+  const crateHit = new THREE.Mesh(new THREE.BoxGeometry(.9, .8, .7), new THREE.MeshBasicMaterial({ visible: false })); crateHit.position.y = .35; crate.add(crateHit);
+  crateHit.userData.interact = { prompt: () => state.tool === 'forged' && curForged() ? `<b>[E]</b> Melt down your ${curForged().name} for <b>$${scrapValue(curForged())}</b>` : 'Hold a forged weapon to melt it down for cash', use: () => { if (state.tool === 'forged' && curForged()) scrapForged(state.fsel); else SFX.nope(); } }; INTER[0].push(crateHit);
   // a sign
   const tex = canvasTex(256, 96, (c, w, h) => { drawPlanks(c, w, h, '#8a5a34', 2); c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = "bold 44px 'Lilita One', Nunito, sans-serif"; c.fillStyle = '#ffd27a'; c.strokeStyle = '#2a1408'; c.lineWidth = 6; c.strokeText('THE FORGE', w / 2, h / 2 + 2); c.fillText('THE FORGE', w / 2, h / 2 + 2); });
-  const sign = mk(new THREE.PlaneGeometry(2.2, .8), new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }), g, 0, 4.15, -.12); void sign;
+  mk(new THREE.PlaneGeometry(2.2, .8), new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }), g, 0, 4.15, 2.07);
   placeGroup(g, FORGE.x, FORGE.z, rot);
   addCircle(FORGE.x, FORGE.z, 1.95); const wp = (lx, lz) => l2w(FORGE.x, FORGE.z, rot, lx, lz);
-  { const [x, z] = wp(2.7, 1.4); addCircle(x, z, .5); } { const [x, z] = wp(-2.6, 1.5); addCircle(x, z, .45); } { const [x, z] = wp(0, -2.1); addCircle(x, z, .8); }
-  { const [x, z] = wp(-2.2, -.3); addCircle(x, z, .2); } { const [x, z] = wp(2.2, -.3); addCircle(x, z, .2); }
+  for (const [lx, lz, r] of [[2.9, 3.4, .5], [-2.9, 3.0, .45], [0, -2.1, .8], [-2.2, 1.9, .2], [2.2, 1.9, .2], [-1.3, 2.55, .25], [-.4, 2.55, .25], [.5, 2.55, .25], [1.3, 2.55, .25], [-2.6, -1.4, .55], [3.9, .2, .45]]){ const [x, z] = wp(lx, lz); addCircle(x, z, r); }
+  { const [x, z] = wp(-2.85, .35); platform(x, z, 1.0, 1.3, rot, terrainH(x, z) + DECK); for (let k = 1; k <= 4; k++){ const [sx, sz] = wp(-3.85 - k * .32, .35); platform(sx, sz, .17, .55, rot, terrainH(x, z) + DECK * (1 - k / 5)); } }
   surfaceHit.push(g);
-  // the warm glow, flickering
-  const lp = new V3(...wp(0, 1.9)); lp.y = terrainH(lp.x, lp.z) + 1.6;
-  const lamp = addLamp(lp, [0], { c: 0xff8a3a, i: 7, d: 14, fl: .35 }); void lamp;
-  // what you use: the furnace itself
-  const hit = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 3.2, 10), new THREE.MeshBasicMaterial({ visible: false })); hit.position.set(0, 1.6, 0); g.add(hit);
-  hit.userData.interact = { prompt: () => '<b>[E]</b> Use the Forge', use: () => openForge() };
-  INTER[0].push(hit);
+  const lp = new V3(...wp(0, 2.2)); lp.y = terrainH(lp.x, lp.z) + 1.6;
+  const lamp = addLamp(lp, [0], { c: 0xff8a3a, i: 5, d: 14, fl: .35 });
+  // what you use: the pot (toss ore in), the bellows and the wheel
+  const potHit = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 1.6, 10), new THREE.MeshBasicMaterial({ visible: false })); potHit.position.set(0, 2.25, 0); g.add(potHit);
+  potHit.userData.interact = { prompt: () => potPrompt(), use: () => potUse() }; INTER[0].push(potHit);
+  const belHit = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.1, 1.5), new THREE.MeshBasicMaterial({ visible: false })); belHit.position.set(-2.75, DECK + .3, .35); g.add(belHit);
+  belHit.userData.interact = { prompt: () => FP.grab === 'bellows' ? '<b>[E]</b> Let go of the bellows' : '<b>[E]</b> Take hold of the bellows', use: () => grabStation('bellows') }; INTER[0].push(belHit);
+  const whHit = new THREE.Mesh(new THREE.BoxGeometry(.5, 1.4, 1.4), new THREE.MeshBasicMaterial({ visible: false })); whHit.position.set(2.5, 2.4, 1.9); g.add(whHit);
+  const whLow = new THREE.Mesh(new THREE.BoxGeometry(.6, 2.2, .8), new THREE.MeshBasicMaterial({ visible: false })); whLow.position.set(2.35, 1.1, 1.9); g.add(whLow);
+  for (const h of [whHit, whLow]){ h.userData.interact = { prompt: () => FP.grab === 'wheel' ? '<b>[E]</b> Let go of the wheel' : '<b>[E]</b> Take the pouring wheel', use: () => grabStation('wheel') }; INTER[0].push(h); }
   // and the bell beside it: ring it to call out the Drill Baron
-  const bell = new THREE.Group(); bell.position.set(-3.6, 0, -1.6); g.add(bell);
-  mk(new THREE.BoxGeometry(.16, 2.6, .16), M(0x5a3a22), bell, 0, 1.3, 0); mk(new THREE.BoxGeometry(.9, .14, .14), M(0x5a3a22), bell, .35, 2.55, 0);
+  const bell = new THREE.Group(); bell.position.set(-3.9, 0, -2.2); g.add(bell);
+  mk(new THREE.BoxGeometry(.16, 2.6, .16), wood, bell, 0, 1.3, 0); mk(new THREE.BoxGeometry(.9, .14, .14), wood, bell, .35, 2.55, 0);
   const bl = []; for (let i = 0; i <= 8; i++){ const t = i / 8; bl.push(new THREE.Vector2(.08 + t * t * .26, .45 - t * .45)); }
   const bellM = mk(new THREE.LatheGeometry(bl, 12), MS(0xb8862a, { metalness: .85, roughness: .3, side: THREE.DoubleSide }), bell, .7, 2.0, 0);
   const plank = canvasTex(256, 128, (c, w, h) => { drawPlanks(c, w, h, '#9a6a40', 3); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#2a1408'; c.font = "bold 30px 'Lilita One', Nunito, sans-serif"; c.fillText('RING TO CHALLENGE', w / 2, h / 2 - 22); c.fillStyle = '#7a1a10'; c.font = "bold 38px 'Lilita One', Nunito, sans-serif"; c.fillText('THE DRILL BARON', w / 2, h / 2 + 22); });
   mk(new THREE.PlaneGeometry(1.1, .55), new THREE.MeshLambertMaterial({ map: plank, side: THREE.DoubleSide }), bell, 0, 1.35, .1);
-  { const [x, z] = wp(-3.6, -1.6); addCircle(x, z, .25); }
+  { const [x, z] = wp(-3.9, -2.2); addCircle(x, z, .25); }
   const bhit = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.8, .8), new THREE.MeshBasicMaterial({ visible: false })); bhit.position.set(.3, 1.4, 0); bell.add(bhit);
   bhit.userData.interact = { prompt: () => BOSSES.some(b => b.kind === 'baron' && !b.dead) ? 'The Drill Baron is already here!' : '<b>[E]</b> Ring the bell: challenge <b>the Drill Baron</b>', use: () => ringBaronBell() };
   INTER[0].push(bhit);
-  return { g, rot, melt, crust, bag, bTop, shown, bellM, lp, t: 0, puff: 0, swing: 0 };
+  g.updateMatrixWorld(true);
+  return { g, rot, wp, pivot, potG, melt, meltMat, spout, fireMat, flames, bag, bTop, bHandle, bel, gauge, dialC, dialT, needle, carriage, MOULDS, stream, streamMat, anv, blankG, blankHit, spot, restHammer, bar, shown, bellM, lp, lamp, wheel, t: 0, puff: 0, swing: 0 };
 })();
+// the hint line at the bottom of the screen while you're working the forge
+(() => { const css = document.createElement('style'); css.textContent = '#fhint{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:4;font:700 15px Nunito,sans-serif;color:#ffe6b8;background:#1a0c06c0;border:2px solid #8a5a2c80;border-radius:10px;padding:6px 14px;pointer-events:none;display:none;text-align:center;white-space:nowrap;text-shadow:0 1px 0 #000}#fhint b{color:#ffcf6a}#fhint i{font-style:normal;color:#8fe86a}#fhint u{text-decoration:none;color:#ff7a5a}';
+  document.head.appendChild(css); const el = document.createElement('div'); el.id = 'fhint'; document.body.appendChild(el); })();
+
+// ---------------------------------------------------------------- the work in progress: what's in the pot, the mould, the anvil
+const FP = { metal: null, chunks: [], liquid: 0, temp: .05, fire: .05, coal: 0, burn: 0, burnMsg: 0, crust: false, mould: null, tilt: 0, fill: 0, spilled: 0, cast: null, grab: null, blank: null, flying: [], hint: '', oqSum: 0, oqN: 0 };
+function satchelCount(ore){ return state.satchel.filter(o => o.ore === ore).length; }
+function forgeLocal(p){ return FORGE_W.g.worldToLocal(p.clone()); }
+function nearForge(r = 9){ return state.zone === 0 && player.pos.distanceTo(FORGE_W.g.position) < r; }
+const potUnits = () => FP.chunks.reduce((a, c) => a + c.vol, 0) + FP.liquid;
+function bestMetal(){ let best = null, n = 0; for (const k in METALS){ const c = satchelCount(k); if (c > n){ n = c; best = k; } } return best; }
+function potPrompt(){
+  if (FP.cast && FP.cast.state !== 'lifted' && !FP.metal) return 'The pot is empty. Lift the casting out of its mould first.';
+  const k = FP.metal || bestMetal();
+  if (!k) return 'Bring <b>copper, iron, steel or gold</b> ore to melt in the pot';
+  const have = satchelCount(k), inPot = potUnits();
+  if (FP.chunks.length + Math.ceil(FP.liquid) >= 6) return `The pot is full of ${METALS[k].name}`;
+  if (!have) return `The pot holds <b>${METALS[k].name}</b>. You have no more of it.`;
+  return `<b>[E]</b> Toss in a chunk of <b style="color:${METALS[k].css}">${METALS[k].name}</b> <small>(${FP.chunks.length + FP.flying.length} chunks in the pot · ${have} in your satchel)</small>`;
+}
+function potUse(){
+  const k = FP.metal || bestMetal(); if (!k || FP.chunks.length + Math.ceil(FP.liquid) + FP.flying.length >= 6){ SFX.nope(); return; }
+  const list = state.satchel.filter(o => o.ore === k); if (!list.length){ SFX.nope(); return; }
+  const c = list.sort((a, b) => (b.q ?? 1) - (a.q ?? 1))[0]; state.satchel.splice(state.satchel.indexOf(c), 1); updateHUD();
+  tossIntoPot(k, c.q ?? 1, camera.position.clone().addScaledVector(camFwd(), .6).add(new V3(0, -.3, 0)));
+}
+// a chunk flies from your hand (or wherever it was thrown from) and drops into the pot
+function tossIntoPot(k, q, from){
+  FP.metal = FP.metal || k; redrawDial();
+  const m = oreMesh(k); m.scale.setScalar(1.6); m.position.copy(from); surface.add(m);
+  const to = FORGE_W.potG.localToWorld(new V3(mr(-.6, .6), 1.05, mr(-.6, .6)));
+  FP.flying.push({ m, a: from.clone(), b: to, t: 0, k, q }); SFX.throw();
+}
+function landInPot(f){
+  surface.remove(f.m); const m = oreMesh(f.k); m.scale.setScalar(2.2); const lp = FORGE_W.potG.worldToLocal(f.b.clone()); lp.y = 1.0; m.position.copy(lp); m.rotation.set(mr(0, 6), mr(0, 6), 0); FORGE_W.potG.add(m);
+  FP.chunks.push({ m, melt: 0, q: f.q, vol: .95 + .22 * clamp(f.q, .5, 1.6), bob: mr(0, 6) }); FP.oqSum += f.q; FP.oqN++;
+  SFX.thunk(); if (FP.temp > .3) SFX.hiss && SFX.hiss(); sparks(f.b, 8);
+}
+function coalUse(){
+  const c = state.satchel.find(o => o.ore === 'coal'); if (!c){ SFX.nope(); return; }
+  state.satchel.splice(state.satchel.indexOf(c), 1); updateHUD(); FP.coal = Math.min(4, FP.coal + 1); FP.fire = Math.min(1, FP.fire + .08); SFX.thunk(); sparks(FORGE_W.g.localToWorld(new V3(-1.7, .6, .35)), 10); toast('Coal on the fire: it holds its heat longer now.');
+}
+function grabStation(which){
+  if (FP.grab === which){ FP.grab = null; SFX.click(); return; }
+  if (which === 'wheel' && FP.chunks.length && !FP.liquid){ toast('Melt the ore first: pump the bellows till it\'s all liquid.'); SFX.nope(); return; }
+  FP.grab = which; SFX.click(); state.swing = null; mouseDown = false;
+  toast(which === 'bellows' ? '<b>Click</b> to pump. Keep the needle in the <b>green</b>.' : '<b>Hold click</b> to turn the wheel and tip the pot. Let go to stop.');
+}
+// a click while you hold the bellows is one pump
+function forgeClick(){
+  if (!FP.grab || !nearForge(6)) return false;
+  if (FP.grab === 'bellows'){
+    FP.pump = 1; const boost = .1 + FP.coal * .012; FP.fire = Math.min(1.2, FP.fire + boost); SFX.swing();
+    const nz = FORGE_W.g.localToWorld(new V3(-1.95, 2.0, .35)); for (let k = 0; k < 4; k++) spawnPart(PGEO.dust, M(0x8a8078, { transparent: true, opacity: .35 }), nz, new V3(mr(.5, 1.5), mr(0, .6), mr(-.4, .4)).applyAxisAngle(UP0, FORGE_W.rot), .4, { g: -1 });
+    return true;
+  }
+  return FP.grab === 'wheel';
+}
+function mouldPrompt(type){
+  const bp = BLUEPRINTS[type];
+  if (FP.cast && FP.cast.type === type){ if (FP.cast.state === 'cooling') return `The ${bp.name.toLowerCase()} is still setting...`; if (FP.cast.state === 'set') return `<b>[E]</b> Lift the casting onto the anvil <small>(filled ${Math.round(FP.fill * 100)}%)</small>`; }
+  if (FP.cast) return `Finish the ${BLUEPRINTS[FP.cast.type].name.toLowerCase()} first`;
+  return FP.mould === type ? `The <b>${bp.name}</b> mould is under the spout <small>(needs ${bp.need} chunks)</small>` : `<b>[E]</b> Slide the <b>${bp.name}</b> mould under the spout <small>(${bp.need} chunks · ${bp.note.toLowerCase()})</small>`;
+}
+function mouldUse(type){
+  if (FP.cast && FP.cast.type === type && FP.cast.state === 'set') return liftCasting();
+  if (FP.cast){ SFX.nope(); return; }
+  FP.mould = type; SFX.thunk(); SFX.click();
+}
+function liftCasting(){
+  const c = FP.cast, M_ = METALS[c.metal], fill = FP.fill;
+  c.pour = clamp(1 - Math.abs(Math.min(fill, 1.35) - 1) * 3.2 - FP.spilled * .4, 0, 1); c.state = 'lifted';
+  const md = FORGE_W.MOULDS[c.type]; md.fill.visible = false; md.puddle.visible = false;
+  FP.fill = 0; FP.spilled = 0; FP.mould = null;
+  // the rough casting goes on the anvil, glowing
+  const m = weaponModel({ type: c.type, metal: c.metal, q: 0 }); m.rotation.set(0, 0, -Math.PI / 2); m.position.set(-.5, .02, 0);
+  const hot = new THREE.MeshLambertMaterial({ color: new THREE.Color(M_.col).multiplyScalar(.35), emissive: 0xff5a10, emissiveIntensity: .9, flatShading: true }); m.traverse(o => { if (o.isMesh){ o.userData.mat0 = o.material; o.material = hot; } });
+  const holder = new THREE.Group(); holder.add(m); holder.rotation.y = -Math.PI / 2; holder.scale.set(.72, 2.2, 1.5); FORGE_W.blankG.add(holder); FP.grab = null;
+  FP.blank = { c, holder, m, hot, heat: 1, strikes: [], need: 8, spot: null, spotT: 0, reheat: 0, reheats: 0, quench: false };
+  newHotSpot(); SFX.clang && SFX.clang(); toast('On the anvil. Pick up the <b>smithing hammer</b> and hit the <b>glowing spot</b>.');
+}
+function newHotSpot(){ const B = FP.blank; if (!B) return; B.spot = mr(-.38, .38); B.spotT = lerp(2.4, 1.5, B.strikes.length / B.need); B.spotT0 = B.spotT; FORGE_W.spot.position.set(0, .09, B.spot); FORGE_W.spot.visible = true; }
+function anvilPrompt(){
+  const B = FP.blank;
+  if (!B) return state.tool === 'smith' ? '<b>[E]</b> Put the hammer back' : 'The anvil. Cast something in a mould first.';
+  if (B.reheat > 0) return 'Heating it back up in the fire...';
+  if (B.strikes.length >= B.need) return 'Shaped! Quench it in the <b>barrel</b>.';
+  if (state.tool !== 'smith') return '<b>[E]</b> Pick up the smithing hammer';
+  if (B.heat < .3) return '<b>[E]</b> It\'s gone cold: put it back in the fire';
+  return `<b>Swing</b> at the glowing spot · ${B.strikes.length}/${B.need} strikes · <b>[E]</b> put the hammer down`;
+}
+function anvilUse(){
+  const B = FP.blank;
+  if (state.tool !== 'smith'){ if (!B){ SFX.nope(); return; } FP.prevTool = state.tool; state.tool = 'smith'; state.swing = null; state.switchT = .2; FORGE_W.restHammer.visible = false; SFX.click(); updateHUD(); return; }
+  if (B && B.heat < .3 && B.reheat <= 0 && B.strikes.length < B.need){ B.reheat = 4; B.reheats++; B.holder.visible = false; FORGE_W.spot.visible = false; SFX.hiss && SFX.hiss(); toast('Back in the fire for a moment...'); return; }
+  putHammerBack();
+}
+function putHammerBack(){ if (state.tool !== 'smith') return; state.tool = FP.prevTool && FP.prevTool !== 'smith' ? FP.prevTool : 'hand'; FP.prevTool = null; state.swing = null; FORGE_W.restHammer.visible = true; updateHUD(); }
+// a swing that lands on the casting: how close it came to the glowing spot
+function forgeStrike(o, d){
+  const B = FP.blank; if (!B || B.reheat > 0 || B.strikes.length >= B.need || state.zone !== 0) return false;
+  raycaster.set(o, d); raycaster.far = 3.1; const h = raycaster.intersectObject(FORGE_W.blankHit, false)[0]; if (!h) return false;
+  if (state.tool !== 'smith'){ toast('Use the <b>smithing hammer</b> on the anvil.'); SFX.thunk(); return true; }
+  const lp = FORGE_W.blankG.worldToLocal(h.point.clone()), dist = Math.hypot(lp.z - B.spot, lp.x * .5);
+  const cold = B.heat < .3 ? .4 : 1, sc = clamp(1 - Math.max(0, dist - .04) / .2, 0, 1) * cold;
+  B.strikes.push(sc); FP.lastStrike = { sc, dist }; SFX.clang && SFX.clang(); if (sc > .85) SFX.ding && SFX.ding();
+  sparks(h.point, 10 + sc * 20); player.shake = .12; player.kick = .04; B.heat = Math.max(0, B.heat - .03);
+  const n = B.strikes.length / B.need; B.holder.scale.set(lerp(.72, 1, n), lerp(2.2, 1, n), lerp(1.5, 1, n));
+  toastFloat(h.point, sc > .85 ? 'Perfect!' : sc > .55 ? 'Good' : sc > .2 ? 'Off' : 'Miss', sc > .85 ? 'crit' : '');
+  if (B.strikes.length >= B.need){ FORGE_W.spot.visible = false; toast('Shaped! Now <b>quench it</b> in the water barrel.'); putHammerBack(); }
+  else newHotSpot();
+  return true;
+}
+function toastFloat(p, txt, cls){ floatText(txt, p, cls, .9); }
+function quenchPrompt(){ const B = FP.blank; return B && B.strikes.length >= B.need && !B.quench ? '<b>[E]</b> Quench the blade in the barrel' : 'The quench barrel'; }
+function quenchUse(){
+  const B = FP.blank; if (!B || B.strikes.length < B.need || B.quench){ SFX.nope(); return; }
+  B.quench = 1.6; SFX.hiss && SFX.hiss(); SFX.splash && SFX.splash();
+}
+function finishWeapon(){
+  const B = FP.blank, c = B.c, bp = BLUEPRINTS[c.type], M_ = METALS[c.metal];
+  const ham = B.strikes.reduce((a, b) => a + b, 0) / B.need * Math.max(.6, 1 - B.reheats * .08);
+  const q = clamp(.35 * c.smelt + .22 * c.pour + .43 * ham + (c.oq - 1) * .1, 0, 1), gr = forgeGrade(q);
+  const w = { type: c.type, metal: c.metal, q: +q.toFixed(3), dmg: Math.round(bp.dmg * M_.mult * (.55 + .65 * q)), dur: bp.dur, name: `${gr[1]} ${M_.name} ${bp.name}`, made: Date.now() };
+  state.forged.push(w); if (state.forged.length > 12) state.forged.shift(); state.fsel = state.forged.length - 1; rebuildForgedVM(); refreshForgeRack();
+  FORGE_W.blankG.remove(B.holder); FP.blank = null; FP.cast = null;
+  SFX.jackpot && SFX.jackpot(); saveGame(true);
+  state.tool = ''; selectTool('forged');
+  toast(`You made a <b style="color:${gr[2]}">${w.name}</b>! <b>${w.dmg}</b> damage<br><small>melt ${Math.round(c.smelt * 100)}% · pour ${Math.round(c.pour * 100)}% · hammer ${Math.round(ham * 100)}%</small>`);
+}
+function rackPrompt(i){ const list = state.forged.slice(-4), w = list[i]; if (!w) return 'An empty peg'; const idx = state.forged.length - list.length + i; return state.tool === 'forged' && state.fsel === idx ? `You're holding the <b>${w.name}</b>` : `<b>[E]</b> Take the <b style="color:${forgeGrade(w.q)[2]}">${w.name}</b> <small>(${w.dmg} damage)</small>`; }
+function rackUse(i){ const list = state.forged.slice(-4); if (!list[i]){ SFX.nope(); return; } equipForged(state.forged.length - list.length + i); }
+const scrapValue = w => Math.round(BLUEPRINTS[w.type].need * ({ copper: 15, iron: 35, steel: 80, gold: 250 }[w.metal] || 20) * .6);
+function equipForged(i){ state.fsel = i; rebuildForgedVM(); state.tool = ''; selectTool('forged'); SFX.clang && SFX.clang(); saveGame(true); }
+function scrapForged(i){ const w = state.forged[i]; if (!w) return; addMoney(scrapValue(w)); SFX.coin(); toast(`Melted down the ${w.name}: <b>+$${scrapValue(w)}</b>`); state.forged.splice(i, 1); if (state.fsel >= state.forged.length) state.fsel = Math.max(0, state.forged.length - 1); if (!state.forged.length && state.tool === 'forged') state.tool = 'hand'; rebuildForgedVM(); refreshForgeRack(); updateHUD(); saveGame(true); }
+function redrawDial(){
+  const c = FORGE_W.dialC, g = c.getContext('2d'), W = 256, cx = 128, cy = 128, R = 118, a0 = Math.PI * .75, a1 = Math.PI * 2.25, ang = v => a0 + (a1 - a0) * v;
+  g.fillStyle = '#f0e2c0'; g.beginPath(); g.arc(cx, cy, R + 8, 0, 7); g.fill();
+  const bandArc = (v0, v1, col, w) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.arc(cx, cy, R - 18, ang(v0), ang(v1)); g.stroke(); };
+  bandArc(0, 1, '#3a6aa0', 18); bandArc(.8, 1, '#c03018', 18);
+  if (FP.metal){ const [lo, hi] = METALS[FP.metal].band, pad = FP.coal * .008; bandArc(lo - pad, hi + pad, '#38b030', 24); bandArc(hi + pad, Math.min(1, hi + pad + .2), '#e07020', 18); }
+  g.strokeStyle = '#2a1408'; g.lineWidth = 3; for (let k = 0; k <= 10; k++){ const a = ang(k / 10); g.beginPath(); g.moveTo(cx + Math.cos(a) * (R - 34), cy + Math.sin(a) * (R - 34)); g.lineTo(cx + Math.cos(a) * (R - 6), cy + Math.sin(a) * (R - 6)); g.stroke(); }
+  g.fillStyle = '#2a1408'; g.font = "bold 26px 'Lilita One', Nunito, sans-serif"; g.textAlign = 'center'; g.fillText('HEAT', cx, cy + 58); if (FP.metal){ g.fillStyle = METALS[FP.metal].css; g.font = "bold 22px 'Lilita One', Nunito, sans-serif"; g.strokeStyle = '#2a1408'; g.lineWidth = 4; g.strokeText(METALS[FP.metal].name.toUpperCase(), cx, cy + 86); g.fillText(METALS[FP.metal].name.toUpperCase(), cx, cy + 86); }
+  FORGE_W.dialT.needsUpdate = true; void W;
+}
+redrawDial();
+function refreshForgeRack(){
+  const s = FORGE_W.shown; while (s.children.length) s.remove(s.children[0]);
+  state.forged.slice(-4).forEach((w, i) => { const m = weaponModel(w); m.position.set(-.75 + i * .5, .45, .1); m.scale.setScalar(1.1); s.add(m); });
+}
 function ringBaronBell(){
   if (BOSSES.some(b => b.kind === 'baron')) { SFX.nope(); return; }
   FORGE_W.swing = 1; SFX.ding && SFX.ding(); SFX.clang && SFX.clang(); player.shake = .2;
@@ -8389,231 +8725,461 @@ function ringBaronBell(){
   setTimeout(() => { SFX.rumble && SFX.rumble(); player.shake = .5; }, 900);
   setTimeout(() => spawnBoss('baron'), 2200);
 }
-function refreshForgeRack(){
-  const s = FORGE_W.shown; while (s.children.length) s.remove(s.children[0]);
-  state.forged.slice(-4).forEach((w, i) => { const m = weaponModel(w); m.position.set(-.75 + i * .5, .45, .1); m.scale.setScalar(1.1); s.add(m); });
-}
+const _fv = new V3();
 function updateForgeWorld(dt){
   const F = FORGE_W; F.t += dt;
-  F.melt.material.emissiveIntensity = 1.3 + Math.sin(F.t * 3) * .2 + Math.sin(F.t * 7.3) * .1;
-  F.crust.forEach((c, i) => { c.position.x += Math.sin(F.t * .4 + i) * .0015; c.position.z += Math.cos(F.t * .35 + i * 2) * .0015; });
-  const pump = (Math.sin(F.t * 1.3) + 1) / 2; F.bag.scale.y = .6 + pump * .5; F.bTop.position.y = .14 + pump * .17;
+  const near = nearForge(60);
   if (F.swing > 0){ F.swing = Math.max(0, F.swing - dt * .5); F.bellM.rotation.z = Math.sin(F.t * 14) * F.swing * .6; }
-  if (state.zone === 0 && player.pos.distanceTo(F.lp) < 60){ F.puff -= dt; if (F.puff < 0){ F.puff = .35; const [x, z] = l2w(FORGE.x, FORGE.z, F.rot, mr(-.2, .2), -2.1); spawnPart(PGEO.dust, M(0x5a5450, { transparent: true, opacity: .45 }), new V3(x, terrainH(x, z) + 5.8, z), new V3(mr(-.3, .3), mr(1.2, 1.8), mr(-.3, .3)), 3, { g: -.2, grow: 3 }); } }
-}
-
-// ---------------------------------------------------------------- the forge screen
-(() => {
-  const css = document.createElement('style');
-  css.textContent = `#forge{position:fixed;inset:0;z-index:60;background:rgba(14,8,4,.72);display:flex;align-items:center;justify-content:center;font-family:Nunito,sans-serif;color:#f4e6cc}
-#forge[hidden]{display:none}
-#forge .fw{width:min(900px,94vw);max-height:92vh;overflow:auto;background:linear-gradient(#3a2416,#24160c);border:3px solid #8a5a2c;border-radius:16px;box-shadow:0 20px 60px #000a;padding:18px 22px}
-#forge h2{margin:0 0 4px;font:34px 'Lilita One',Nunito,sans-serif;color:#ffcf6a;letter-spacing:1px}
-#forge .sub{opacity:.8;margin-bottom:14px}
-#forge .cols{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
-#forge h3{margin:6px 0 8px;font:20px 'Lilita One',Nunito,sans-serif;color:#ffdca0}
-#forge .bp{display:flex;gap:8px;margin-bottom:10px}
-#forge .card{flex:1;color:#f4e6cc;background:#1a0f08;border:2px solid #5a3a20;border-radius:10px;padding:8px;cursor:pointer;text-align:center}
-#forge .card.on{border-color:#ffcf6a;background:#3a2410}
-#forge .card b{display:block;font-size:16px;color:#ffdca0}#forge .card small{opacity:.75}
-#forge .mt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
-#forge .mbtn{background:#1a0f08;border:2px solid #5a3a20;border-radius:10px;padding:8px;cursor:pointer;color:#f4e6cc;font:inherit;text-align:left}
-#forge .mbtn.on{border-color:#ffcf6a;background:#3a2410}#forge .mbtn:disabled{opacity:.4;cursor:default}
-#forge button.go{background:#e8902a;border:0;border-radius:10px;color:#2a1408;font:22px 'Lilita One',Nunito,sans-serif;padding:10px 18px;cursor:pointer}
-#forge button.go:disabled{background:#6a5040;color:#3a2a20;cursor:default}
-#forge button.lo{background:#4a3020;border:2px solid #8a5a2c;border-radius:8px;color:#f4e6cc;font:inherit;padding:4px 10px;cursor:pointer}
-#forge .wl{display:flex;flex-direction:column;gap:6px}
-#forge .wi{display:flex;align-items:center;gap:8px;background:#1a0f08;border:2px solid #5a3a20;border-radius:10px;padding:6px 8px}
-#forge .wi.on{border-color:#ffcf6a}#forge .wi div{flex:1}#forge .wi small{opacity:.75}
-#forge canvas{width:100%;border-radius:10px;background:#140a05;display:block;cursor:pointer;touch-action:none}
-#forge .tip{margin:10px 0 2px;text-align:center;font-size:18px}
-#forge .row{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:12px}
-#forge .coal{opacity:.85;font-size:14px}`;
-  document.head.appendChild(css);
-  const el = document.createElement('div'); el.id = 'forge'; el.hidden = true; el.innerHTML = '<div class="fw"></div>'; document.body.appendChild(el);
-})();
-const FG = { open: false, bp: 'sword', metal: null, coal: 0, stage: 'menu', raf: 0 };
-function satchelCount(ore){ return state.satchel.filter(o => o.ore === ore).length; }
-function openForge(){
-  if (FG.open) return; FG.open = true; FG.stage = 'menu'; menuOpen = true; state.swing = null;
-  document.exitPointerLock && document.exitPointerLock(); $('forge').hidden = false; SFX.click(); forgeMenu();
-}
-function closeForge(){
-  if (!FG.open) return; if (FG.run && !FG.run.done) forgeRefund();
-  FG.open = false; cancelAnimationFrame(FG.raf); FG.run = null; $('forge').hidden = true; menuOpen = false; updateHUD(); if (started) requestLock();
-}
-document.addEventListener('keydown', e => { if (!FG.open) return; if (e.code === 'Escape' || (e.code === 'KeyE' && FG.stage === 'menu')){ e.preventDefault(); closeForge(); } if (e.code === 'Space'){ e.preventDefault(); if (!e.repeat) forgeDown(); } }, true);
-document.addEventListener('keyup', e => { if (FG.open && e.code === 'Space') forgeUp(); }, true);
-function forgeMenu(){
-  FG.stage = 'menu'; const W = $('forge').firstChild, bp = BLUEPRINTS[FG.bp];
-  const metals = Object.keys(METALS).map(k => { const n = satchelCount(k); return `<button class="mbtn ${FG.metal === k ? 'on' : ''}" data-m="${k}" ${n ? '' : 'disabled'}><b style="color:${METALS[k].css}">${METALS[k].name}</b> <small>x${n} in satchel · ${METALS[k].mult}x damage</small></button>`; }).join('');
-  const coalN = satchelCount('coal'), can = FG.metal && satchelCount(FG.metal) >= bp.need;
-  const list = state.forged.length ? state.forged.map((w, i) => { const gr = forgeGrade(w.q); return `<div class="wi ${i === state.fsel && state.tool === 'forged' ? 'on' : ''}"><div><b style="color:${gr[2]}">${w.name}</b><br><small>${w.dmg} damage · quality ${Math.round(w.q * 100)}%</small></div><button class="lo" data-eq="${i}">${i === state.fsel && state.tool === 'forged' ? 'Held' : 'Equip'}</button><button class="lo" data-sc="${i}" title="Melt it down for scrap">$${scrapValue(w)}</button></div>`; }).join('') : '<small style="opacity:.7">Nothing made yet. Weapons you forge hang on the rack and go in your hotbar.</small>';
-  W.innerHTML = `<h2>The Forge</h2><div class="sub">Melt ore from your satchel in the big pot, pour it into a mould and hammer it into a weapon. The better you work it, the harder it hits.</div>
-  <div class="cols"><div><h3>1. Pick what to make</h3><div class="bp">${Object.entries(BLUEPRINTS).map(([k, b]) => `<div class="card ${FG.bp === k ? 'on' : ''}" data-bp="${k}"><b>${b.name}</b><small>${b.note}<br>${b.need} ore · ${b.dmg} base dmg</small></div>`).join('')}</div>
-  <h3>2. Pick the metal <small style="font:14px Nunito;opacity:.7">(needs ${bp.need} chunks)</small></h3><div class="mt">${metals}</div>
-  <div class="coal">Coal in the furnace: <b>${Math.min(coalN, 2)}</b> of your ${coalN} (each makes the heat easier to hold; it gets used up)</div>
-  <div class="row"><button class="lo" id="fg-x">Leave [Esc]</button><button class="go" id="fg-go" ${can ? '' : 'disabled'}>Fire it up</button></div></div>
-  <div><h3>Your weapons</h3><div class="wl">${list}</div></div></div>`;
-  W.querySelectorAll('[data-bp]').forEach(b => b.onclick = () => { FG.bp = b.dataset.bp; SFX.click(); forgeMenu(); });
-  W.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { FG.metal = b.dataset.m; SFX.click(); forgeMenu(); });
-  W.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { equipForged(+b.dataset.eq); forgeMenu(); });
-  W.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { scrapForged(+b.dataset.sc); forgeMenu(); });
-  $('fg-x').onclick = closeForge; $('fg-go').onclick = () => can && forgeStart();
-}
-const scrapValue = w => Math.round(BLUEPRINTS[w.type].need * ({ copper: 15, iron: 35, steel: 80, gold: 250 }[w.metal] || 20) * .6);
-function equipForged(i){ state.fsel = i; rebuildForgedVM(); state.tool = ''; selectTool('forged'); SFX.clang && SFX.clang(); saveGame(true); }
-function scrapForged(i){ const w = state.forged[i]; if (!w) return; addMoney(scrapValue(w)); SFX.coin(); state.forged.splice(i, 1); if (state.fsel >= state.forged.length) state.fsel = Math.max(0, state.forged.length - 1); if (!state.forged.length && state.tool === 'forged') state.tool = 'hand'; rebuildForgedVM(); refreshForgeRack(); updateHUD(); saveGame(true); }
-// take the ore out of the satchel (the best chunks first) and a little coal
-function forgeStart(){
-  const bp = BLUEPRINTS[FG.bp], mine = state.satchel.filter(o => o.ore === FG.metal).sort((a, b) => (b.q ?? 1) - (a.q ?? 1)).slice(0, bp.need), coal = state.satchel.filter(o => o.ore === 'coal').slice(0, 2);
-  state.satchel = state.satchel.filter(o => !mine.includes(o) && !coal.includes(o)); updateHUD();
-  const oq = mine.reduce((a, o) => a + (o.q ?? 1), 0) / mine.length;
-  FG.run = { bp: FG.bp, metal: FG.metal, taken: [...mine, ...coal], coal: coal.length, oq, stage: 'smelt', temp: .1, prog: 0, burn: 0, t: 0, s: [0, 0, 0], fill: 0, pouring: false, pourT: 0, strikes: [], cur: 0, dir: 1, hold: false, fx: [], msgT: 0, msg: '' };
-  const W = $('forge').firstChild;
-  W.innerHTML = `<h2 id="fg-h">Smelting ${METALS[FG.metal].name}</h2><canvas id="fg-c" width="860" height="400"></canvas><div class="tip" id="fg-tip"></div><div class="row"><button class="lo" id="fg-x2">Stop (get your ore back) [Esc]</button><small style="opacity:.7">Hold the mouse button or Space</small></div>`;
-  const c = $('fg-c'); c.onmousedown = e => { e.preventDefault(); forgeDown(); }; c.onmouseup = forgeUp; c.onmouseleave = forgeUp;
-  c.ontouchstart = e => { e.preventDefault(); forgeDown(); }; c.ontouchend = forgeUp;
-  $('fg-x2').onclick = closeForge;
-  SFX.erupt && SFX.erupt(.5); let last = performance.now();
-  const loop = now => { const dt = Math.min(.05, (now - last) / 1000); last = now; if (!FG.run) return; forgeTick(dt); forgeDraw(); FG.raf = requestAnimationFrame(loop); };
-  FG.raf = requestAnimationFrame(loop);
-}
-function forgeRefund(){ if (FG.run && FG.run.taken){ state.satchel.push(...FG.run.taken); FG.run.taken = null; updateHUD(); } }
-function forgeDown(){
-  const r = FG.run; if (!r || r.done) return; r.hold = true;
-  if (r.stage === 'hammer' && r.wait <= 0){
-    const M_ = METALS[r.metal], half = r.zone / 2, off = Math.abs(r.cur - .5), sc = clamp(1 - Math.max(0, off - half * .35) / (half * 2.2), 0, 1);
-    r.strikes.push(sc); r.wait = .35; r.flash = .25; r.hitAt = r.cur;
-    SFX.clang && SFX.clang(); if (sc > .85) SFX.ding && SFX.ding();
-    r.msg = sc > .85 ? 'Perfect!' : sc > .55 ? 'Good' : sc > .2 ? 'Off' : 'Miss!'; r.msgT = .7;
-    for (let k = 0; k < 14 + sc * 16; k++) r.fx.push({ x: 430, y: 255, vx: mr(-260, 260), vy: mr(-320, -60), t: mr(.3, .7) });
-    r.zone = Math.max(.08, r.zone * .9); r.speed *= 1.08; void M_;
-    if (r.strikes.length >= 5){ r.s[2] = r.strikes.reduce((a, b) => a + b, 0) / r.strikes.length; setTimeout(() => forgeFinish(), 700); r.wait = 99; }
+  if (!near && !FP.chunks.length && !FP.liquid && !FP.blank && !FP.flying.length) { $('fhint').style.display = 'none'; return; }
+  // let go of a station if you walk off
+  if (FP.grab && (!nearForge(7) || (F.g.localToWorld(_fv.set(FP.grab === 'bellows' ? -2.75 : 2.4, 0, FP.grab === 'bellows' ? .35 : 1.9)), Math.hypot(player.pos.x - _fv.x, player.pos.z - _fv.z) > 3.2) || state.riding)){ FP.grab = null; }
+  if (state.tool === 'smith' && (!nearForge(8) || !FP.blank)) putHammerBack();
+  // chunks in flight
+  for (let i = FP.flying.length; i--;){ const f = FP.flying[i]; f.t += dt / .55; const u = Math.min(1, f.t); f.m.position.lerpVectors(f.a, f.b, u); f.m.position.y += Math.sin(u * Math.PI) * 1.2; f.m.rotation.x += dt * 9; if (u >= 1){ landInPot(f); FP.flying.splice(i, 1); } }
+  // ore thrown at the pot by hand goes in too
+  for (const b of bodies){ if (b.zone !== 0 || b.carried || b.kind !== 'ore' || !(METALS[b.ore] || b.ore === 'coal')) continue; const lp = F.potG.worldToLocal(_fv.copy(b.pos)); if (Math.hypot(lp.x, lp.z) < 1.35 && lp.y > .3 && lp.y < 2.2){ if (b.ore === 'coal'){ removeBody(b); FP.coal = Math.min(4, FP.coal + 1); SFX.thunk(); continue; } if ((FP.metal && FP.metal !== b.ore) || potUnits() >= 6) continue; removeBody(b); FP.metal = FP.metal || b.ore; redrawDial(); FP.flying.push({ m: oreMesh(b.ore), a: b.pos.clone(), b: b.pos.clone(), t: 1, k: b.ore, q: b.q ?? 1 }); } }
+  // the fire: each pump feeds it, it dies back on its own (slower with coal), and the pot's heat follows the fire
+  F.pumpV = (F.pumpV || 0); FP.pump = Math.max(0, (FP.pump || 0) - dt * 4);
+  FP.fire = Math.max(.05, FP.fire - dt * (.2 - FP.coal * .025));
+  if (FP.coal > 0){ F.coalT = (F.coalT || 0) + dt; if (F.coalT > 25){ F.coalT = 0; FP.coal--; redrawDial(); } }
+  FP.temp += (FP.fire - FP.temp) * Math.min(1, dt * .9) + Math.sin(F.t * 1.7) * .006 * dt;
+  FP.temp = clamp(FP.temp, 0, 1);
+  const M_ = FP.metal && METALS[FP.metal], band = M_ ? M_.band : [.45, .6], pad = FP.coal * .008, lo = band[0] - pad, hi = band[1] + pad;
+  const inBand = FP.temp >= lo && FP.temp <= hi, hot = FP.temp > hi;
+  // melting: every chunk softens while the heat's right, half as fast and scorching while it's too hot
+  if (FP.chunks.length){
+    const rate = dt / (9 * Math.sqrt(M_.hard) * (.55 + .15 * (FP.chunks.length + FP.liquid)));
+    for (let i = FP.chunks.length; i--;){ const c = FP.chunks[i]; c.bob += dt; if (inBand) c.melt += rate; else if (hot) c.melt += rate * .5; const s = 2.2 * (1 - c.melt * .85); c.m.scale.setScalar(Math.max(.2, s)); c.m.position.y = Math.max(1.0, F.melt.position.y + .05 - c.melt * .12) + Math.sin(c.bob * 2) * .02; c.m.rotation.y += dt * .3;
+      if (c.melt >= 1){ F.potG.remove(c.m); FP.chunks.splice(i, 1); FP.liquid += c.vol; SFX.bubble && SFX.bubble(); } }
   }
-}
-function forgeUp(){ const r = FG.run; if (r) r.hold = false; }
-function forgeTick(dt){
-  const r = FG.run, M_ = METALS[r.metal]; r.t += dt; r.msgT = Math.max(0, r.msgT - dt);
-  for (let i = r.fx.length; i--;){ const p = r.fx[i]; p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; if (p.t <= 0) r.fx.splice(i, 1); }
-  if (r.stage === 'smelt'){
-    const [lo, hi] = M_.band, pad = r.coal * .025, up = (.5 + r.coal * .08) / M_.hard ** .3;
-    r.temp += (r.hold ? up : -.32) * dt + Math.sin(r.t * 2.3) * .03 * dt; r.temp = clamp(r.temp, 0, 1);
-    if (r.hold && Math.random() < dt * 6) SFX.hiss && SFX.hiss();
-    if (r.temp >= lo - pad && r.temp <= hi + pad){ r.prog += dt / 3.4; }
-    else if (r.temp > hi + pad){ r.prog += dt / 7; r.burn += dt; if (Math.random() < dt * 4){ r.msg = 'Too hot! It\'s burning'; r.msgT = .5; } }
-    if (r.prog >= 1){ r.s[0] = clamp(1 - r.burn / 2.2 - Math.max(0, r.t - 12) / 30, 0, 1); r.stage = 'pour'; r.t = 0; r.hold = false; r.msg = r.s[0] > .8 ? 'A clean melt!' : r.s[0] > .5 ? 'Melted' : 'Scorched...'; r.msgT = 1.2; SFX.bubble && SFX.bubble(); $('fg-h').textContent = 'Pour it into the mould'; }
-  } else if (r.stage === 'pour'){
-    if (r.hold && !r.poured){ r.pouring = true; r.fill += dt * .42; if (Math.random() < dt * 8) SFX.drip && SFX.drip(); }
-    else if (r.pouring){ r.pouring = false; r.poured = true; r.fill += .03; r.pourT = 0; }
-    if (r.fill > 1.25 && !r.poured){ r.pouring = false; r.poured = true; }
-    if (r.poured){ r.pourT += dt; if (r.pourT > .8 && r.stage === 'pour'){ r.s[1] = clamp(1 - Math.abs(r.fill - 1) * 3.2, 0, 1); r.msg = r.s[1] > .85 ? 'Right on the line!' : r.fill < 1 ? 'A bit short' : 'Spilled over'; r.msgT = 1.2; r.stage = 'hammer'; r.t = 0; r.cur = 0; r.dir = 1; r.zone = .26 / M_.hard ** .4; r.speed = .75 * M_.hard ** .5; r.wait = 1; $('fg-h').textContent = 'Hammer it into shape'; SFX.hiss && SFX.hiss(); } }
-  } else if (r.stage === 'hammer'){
-    r.wait -= dt; r.flash = Math.max(0, (r.flash || 0) - dt);
-    if (r.strikes.length < 5){ r.cur += r.dir * r.speed * dt; if (r.cur > 1){ r.cur = 1; r.dir = -1; } if (r.cur < 0){ r.cur = 0; r.dir = 1; } }
+  if ((FP.chunks.length || FP.liquid) && hot){ FP.burn += dt; if (Math.random() < dt * 10) sparks(F.potG.localToWorld(_fv.set(mr(-.8, .8), .9, mr(-.8, .8))), 2); }
+  FP.crust = FP.liquid > 0 && FP.temp < lo - .1;
+  // the melt surface: dark lumps when it's cold, glowing when it's hot
+  const level = FP.liquid + FP.chunks.reduce((a, c) => a + c.melt * c.vol, 0);
+  F.melt.visible = level > .01; F.melt.position.y = .93 + Math.min(1, level / 6) * .4; F.meltMat.emissiveIntensity = FP.crust ? .15 : clamp(FP.temp * 2.2, .2, 1.8) + Math.sin(F.t * 5) * .08;
+  F.meltMat.color.setHex(FP.crust ? 0x3a3430 : 0x5a2a10); F.meltMat.emissive.setHex(FP.metal === 'gold' ? 0xffb020 : FP.metal === 'copper' ? 0xff6a10 : 0xff8a20);
+  // fire and bellows
+  F.fireMat.emissiveIntensity = .4 + FP.fire * 1.6; F.flames.forEach((f, i) => { f.scale.y = .4 + FP.fire * 1.8 + Math.sin(F.t * 13 + i * 2) * .2; f.position.y = .4 + f.scale.y * .12; f.material.opacity = .5 + FP.fire * .4; });
+  F.lamp.i = 3 + FP.fire * 9;
+  const sq = FP.pump; F.bag.scale.y = 1 - sq * .55; F.bTop.position.y = .34 - sq * .2; F.bHandle.position.y = .38 - sq * .2;
+  F.needle.rotation.z = -(Math.PI * .75 + Math.PI * 1.5 * FP.temp) + Math.PI / 2 + Math.PI;
+  // pouring: hold the click on the wheel to tip the pot; past a point the metal runs out of the spout
+  const turning = FP.grab === 'wheel' && mouseDown && locked && !menuOpen;
+  FP.tilt = clamp(FP.tilt + (turning ? .55 : -.9) * dt, 0, .95); F.pivot.rotation.x = FP.tilt; F.wheel.rotation.x = FP.tilt * 3;
+  if (turning && Math.random() < dt * 5) SFX.chains && SFX.chains();
+  const flow = FP.liquid > 0 && !FP.crust ? Math.max(0, FP.tilt - .42) * 3.2 : 0;
+  if (FP.liquid > 0 && FP.crust && FP.tilt > .45 && throttle('crust', 2500)) toast('The metal\'s set in the pot. Pump the fire back up to melt it.');
+  // the selected mould slides under the spout
+  const target = FP.mould ? -F.MOULDS[FP.mould].x : 0; F.carriage.position.x += (target - F.carriage.position.x) * Math.min(1, dt * 4);
+  if (flow > 0){
+    const amt = Math.min(FP.liquid, flow * dt); FP.liquid -= amt; if (FP.liquid < .02) FP.liquid = 0;
+    const tip = F.potG.localToWorld(_fv.set(0, 1.47, 2.95)), tl = F.g.worldToLocal(tip.clone()), bottom = .9 + .17;
+    F.stream.visible = true; F.stream.scale.set(.6 + flow * .25, Math.max(.05, tl.y - bottom), .6 + flow * .25); F.stream.position.set(tl.x, (tl.y + bottom) / 2, tl.z); F.streamMat.color.setHex(M_ && FP.metal === 'gold' ? 0xffd040 : 0xffa040);
+    const md = FP.mould && F.MOULDS[FP.mould], under = md && Math.abs(F.carriage.position.x - target) < .08;
+    if (under && !(FP.cast && FP.cast.state === 'set' && FP.cast.type !== FP.mould)){
+      const need = BLUEPRINTS[FP.mould].need; FP.fill += amt / need;
+      if (!FP.cast) FP.cast = { type: FP.mould, metal: FP.metal, state: 'pouring', cool: 0, smelt: clamp(1 - FP.burn / 4, 0, 1), oq: FP.oqN ? FP.oqSum / FP.oqN : 1 };
+      FP.cast.state = 'pouring'; FP.cast.cool = 0; md.fill.visible = true; md.fill.scale.x = clamp(FP.fill, .03, 1); md.hotMat.emissiveIntensity = 1.5; md.hotMat.color.setHex(M_.col);
+      if (FP.fill > 1.04){ FP.spilled += amt / need; md.puddle.visible = true; md.puddle.scale.setScalar(1 + FP.spilled * 4); }
+      if (Math.random() < dt * 12) SFX.hiss && SFX.hiss();
+      if (Math.random() < dt * 14) sparks(F.g.localToWorld(_fv.set(tl.x, bottom, tl.z)), 1);
+    } else if (Math.random() < dt * 6){ sparks(F.g.localToWorld(_fv.set(tl.x, bottom, tl.z)), 3); if (throttle('nomould', 2500)) toast('It\'s spilling on the table! Slide a <b>mould</b> under the spout.'); }
+  } else F.stream.visible = false;
+  // when the pot's empty (or you stop pouring for a while), the casting sets
+  if (FP.cast && FP.cast.state === 'pouring' && flow <= 0){ FP.cast.cool += dt; if (FP.cast.cool > 1.6){ FP.cast.state = 'cooling'; FP.cast.cool = 0; } }
+  if (FP.cast && FP.cast.state === 'cooling'){ FP.cast.cool += dt / 4.5; const md = F.MOULDS[FP.cast.type]; md.hotMat.emissiveIntensity = lerp(1.5, .35, Math.min(1, FP.cast.cool)); if (flow > 0) FP.cast.state = 'pouring'; if (FP.cast.cool >= 1){ FP.cast.state = 'set'; SFX.ding && SFX.ding(); } }
+  if (FP.cast && FP.cast.state === 'set' && FP.liquid > 0 && flow > 0) FP.cast.state = 'pouring';
+  if (!FP.liquid && !FP.chunks.length && !FP.flying.length && FP.metal && !(FP.cast && FP.cast.state !== 'lifted' && FP.cast.state !== 'set')){ FP.metal = null; FP.burn = 0; FP.oqSum = 0; FP.oqN = 0; redrawDial(); }
+  // the anvil: the casting cools while you work it; the spot you need to hit moves on if you're slow
+  const B = FP.blank;
+  if (B){
+    if (B.reheat > 0){ B.reheat -= dt; if (B.reheat <= 0){ B.heat = 1; B.holder.visible = true; newHotSpot(); SFX.clang && SFX.clang(); } }
+    else if (!B.quench){ B.heat = Math.max(0, B.heat - dt * .035); B.hot.emissiveIntensity = B.heat * .9; B.hot.emissive.setRGB(1, .3 + B.heat * .2, .05);
+      if (B.strikes.length < B.need){ B.spotT -= dt; F.spot.scale.setScalar(.5 + B.spotT / B.spotT0 * .7 + Math.sin(F.t * 12) * .08); if (B.spotT <= 0) newHotSpot(); } }
+    if (B.quench){ B.quench -= dt; const u = 1 - B.quench / 1.6, bp = F.bar.localToWorld(_fv.set(0, .7, 0)), ap = F.blankG.getWorldPosition(new V3());
+      B.holder.position.copy(F.blankG.worldToLocal(ap.lerp(bp, Math.min(1, u * 2)).add(new V3(0, Math.sin(Math.min(1, u * 2) * Math.PI) * .6 - Math.max(0, u - .5) * 1.2, 0))));
+      if (u > .5 && Math.random() < dt * 30) spawnPart(PGEO.dust, M(0xf0f0f0, { transparent: true, opacity: .55 }), bp.clone().add(new V3(mr(-.3, .3), .2, mr(-.3, .3))), new V3(mr(-.4, .4), mr(1.5, 3), mr(-.4, .4)), 1.2, { g: -1.5 });
+      B.hot.emissiveIntensity = Math.max(0, B.hot.emissiveIntensity - dt * 2);
+      if (B.quench <= 0) finishWeapon(); }
   }
-  const tip = $('fg-tip'); if (tip) tip.innerHTML = r.stage === 'smelt' ? 'Hold to pump the bellows. Keep the heat in the <b style="color:#8fe86a">green</b> until the ore has all melted. Too hot burns it.' : r.stage === 'pour' ? (r.poured ? '...' : 'Hold to tip the pot. Let go when the metal reaches the <b style="color:#ffcf6a">gold line</b>.') : r.stage === 'hammer' ? `Click when the marker is in the <b style="color:#8fe86a">green</b>. Strike ${Math.min(5, r.strikes.length + 1)} of 5` : '';
-}
-function forgeDraw(){
-  const r = FG.run, c = $('fg-c'); if (!c) return; const g = c.getContext('2d'), W = c.width, H = c.height, M_ = METALS[r.metal], mc = M_.css, bp = r.bp;
-  g.clearRect(0, 0, W, H);
-  const bgr = g.createLinearGradient(0, 0, 0, H); bgr.addColorStop(0, '#24140a'); bgr.addColorStop(1, '#0e0703'); g.fillStyle = bgr; g.fillRect(0, 0, W, H);
-  const glow = (x, y, rad, col, a) => { const gg = g.createRadialGradient(x, y, 0, x, y, rad); gg.addColorStop(0, col); gg.addColorStop(1, 'rgba(0,0,0,0)'); g.globalAlpha = a; g.fillStyle = gg; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); g.globalAlpha = 1; };
-  const hot = t => `hsl(${lerp(5, 48, t)},100%,${lerp(35, 70, t)}%)`;
-  if (r.stage === 'smelt'){
-    // the furnace and the pot, with the ore lumps sinking into the melt
-    glow(330, 300, 220, hot(r.temp), .35 + r.temp * .5);
-    g.fillStyle = '#5a4436'; g.fillRect(180, 280, 300, 110); g.fillStyle = hot(r.temp); g.fillRect(270, 320, 120, 50);
-    for (let k = 0; k < 6; k++){ g.fillStyle = `hsla(${20 + k * 6},100%,60%,${.5 + Math.sin(r.t * 9 + k) * .3})`; const fx = 280 + k * 18, fh = 20 + r.temp * 40 + Math.sin(r.t * 11 + k * 2) * 8; g.beginPath(); g.moveTo(fx, 330); g.quadraticCurveTo(fx + 8, 330 - fh, fx + 16, 330); g.fill(); }
-    g.fillStyle = '#2c2a28'; g.beginPath(); g.moveTo(190, 120); g.lineTo(470, 120); g.lineTo(440, 285); g.lineTo(220, 285); g.closePath(); g.fill();
-    g.strokeStyle = '#5a5650'; g.lineWidth = 8; g.stroke();
-    const lv = 160 + (1 - r.prog) * 40; g.fillStyle = r.prog > .02 ? hot(.55 + r.prog * .4) : '#2c2a28'; g.fillRect(205, lv, 250, 10 + r.prog * 20);
-    const lumps = BLUEPRINTS[bp].need + 3;
-    for (let k = 0; k < lumps; k++){ const sz = 34 * (1 - r.prog) * (1 - k / lumps * .3); if (sz < 2) continue; g.fillStyle = k % 3 === 0 && r.coal ? '#1c1d21' : mc; g.beginPath(); g.arc(230 + k * (200 / lumps) + Math.sin(k) * 10, lv - sz * .4 + Math.sin(r.t * 2 + k) * 2, sz * .6, 0, 7); g.fill(); g.strokeStyle = 'rgba(0,0,0,.4)'; g.lineWidth = 2; g.stroke(); }
-    // bellows
-    const squash = r.hold ? (Math.sin(r.t * 14) + 1) / 2 : 0; g.fillStyle = '#6a4a2c'; g.save(); g.translate(60, 300); g.fillRect(0, -30 + squash * 12, 110, 10); g.fillRect(0, 30, 110, 10); g.fillStyle = '#4a2e1c'; g.fillRect(6, -20 + squash * 12, 98, 50 - squash * 12); g.fillStyle = '#4a4640'; g.fillRect(110, 5, 70, 10); g.restore();
-    // the thermometer
-    const tx = 560, ty = 40, th = 320; g.fillStyle = '#1a0f08'; g.fillRect(tx, ty, 60, th); const [lo, hi] = M_.band, pad = r.coal * .025;
-    g.fillStyle = 'rgba(143,232,106,.35)'; g.fillRect(tx, ty + th * (1 - hi - pad), 60, th * (hi - lo + pad * 2)); g.strokeStyle = '#8fe86a'; g.lineWidth = 2; g.strokeRect(tx, ty + th * (1 - hi - pad), 60, th * (hi - lo + pad * 2));
-    g.fillStyle = hot(r.temp); g.fillRect(tx + 18, ty + th * (1 - r.temp), 24, th * r.temp);
-    g.fillStyle = '#fff'; g.fillRect(tx - 8, ty + th * (1 - r.temp) - 2, 76, 4);
-    g.fillStyle = '#f4e6cc'; g.font = "18px 'Lilita One',Nunito"; g.textAlign = 'center'; g.fillText('HEAT', tx + 30, ty - 12);
-    // the melt bar
-    g.fillStyle = '#1a0f08'; g.fillRect(660, 340, 170, 20); g.fillStyle = mc; g.fillRect(660, 340, 170 * Math.min(1, r.prog), 20); g.fillStyle = '#f4e6cc'; g.fillText('MELTED', 745, 330);
-    if (r.burn > 0){ g.fillStyle = '#ff7a5a'; g.fillText(`Burnt: ${Math.round(r.burn * 10) / 10}s`, 745, 290); }
-  } else if (r.stage === 'pour' || r.stage === 'hammer'){
-    // the mould (pour) or the anvil (hammer): the weapon's shape in both
-    const shape = (x, y, s) => { g.beginPath();
-      if (bp === 'sword'){ g.moveTo(x, y - 6 * s); g.lineTo(x + 230 * s, y - 6 * s); g.lineTo(x + 260 * s, y); g.lineTo(x + 230 * s, y + 6 * s); g.lineTo(x, y + 6 * s); g.rect(x - 14 * s, y - 22 * s, 12 * s, 44 * s); g.rect(x - 70 * s, y - 5 * s, 56 * s, 10 * s); }
-      else if (bp === 'axe'){ g.rect(x - 90 * s, y - 6 * s, 270 * s, 12 * s); g.moveTo(x + 140 * s, y - 8 * s); g.lineTo(x + 190 * s, y - 60 * s); g.lineTo(x + 205 * s, y); g.lineTo(x + 190 * s, y + 60 * s); g.lineTo(x + 140 * s, y + 8 * s); }
-      else { g.rect(x - 90 * s, y - 6 * s, 250 * s, 12 * s); g.rect(x + 150 * s, y - 40 * s, 60 * s, 80 * s); }
-      g.closePath(); };
-    if (r.stage === 'pour'){
-      // the mould: a sand tray with the shape cut in it, filling from the left
-      g.fillStyle = '#8a7050'; g.fillRect(230, 260, 470, 110); g.fillStyle = '#5a4430'; shape(330, 315, 1); g.fill();
-      const [eL, eR] = { sword: [-70, 262], axe: [-90, 206], hammer: [-90, 211] }[bp], x0 = 330 + eL, x1 = 330 + eR;
-      g.save(); shape(330, 315, 1); g.clip(); g.fillStyle = hot(.8); g.fillRect(x0, 250, (x1 - x0) * Math.min(1, r.fill), 130); g.restore();
-      g.strokeStyle = '#ffcf6a'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.moveTo(x1 + 2, 250); g.lineTo(x1 + 2, 380); g.stroke(); g.setLineDash([]);
-      if (r.fill > 1) { g.fillStyle = hot(.7); g.beginPath(); g.ellipse(x1 + 6, 320, 10 + (r.fill - 1) * 140, 7 + (r.fill - 1) * 30, 0, 0, 7); g.fill(); }
-      // the pot, tipping
-      const tilt = r.pouring ? .9 : r.poured ? .2 : .1; g.save(); g.translate(250, 150); g.rotate(tilt); g.fillStyle = '#2c2a28'; g.fillRect(-70, -60, 140, 110); g.fillStyle = hot(.75); g.fillRect(-60, -50, 120, 14); g.fillStyle = '#4a4640'; g.fillRect(60, -66, 40, 14); g.restore();
-      if (r.pouring){ g.strokeStyle = hot(.85); g.lineWidth = 9; g.beginPath(); g.moveTo(330, 210); g.quadraticCurveTo(300, 250, x0 + 8, 312); g.stroke(); glow(x0 + 8, 312, 70, hot(.9), .6); }
-      g.fillStyle = '#f4e6cc'; g.font = "18px 'Lilita One',Nunito"; g.textAlign = 'center'; g.fillText(`${Math.round(r.fill * 100)}%`, 465, 245);
-    } else {
-      // the anvil with the glowing blank on it; the strike bar above
-      g.fillStyle = '#3a3836'; g.fillRect(250, 280, 380, 40); g.fillRect(380, 320, 120, 50); g.fillRect(330, 360, 220, 30);
-      g.beginPath(); g.moveTo(630, 280); g.lineTo(720, 290); g.lineTo(630, 320); g.fill();
-      const shaped = r.strikes.length / 5, heat = Math.max(.25, 1 - r.t / 14);
-      g.save(); g.translate(300, 262); g.scale(lerp(.8, 1, shaped), lerp(1.4, 1, shaped)); g.fillStyle = hot(heat * .8); shape(0, 0, .85); g.fill(); g.restore();
-      glow(430, 262, 130, hot(heat), .35 + (r.flash || 0) * 2);
-      const bx = 150, bw = 560, by = 60; g.fillStyle = '#1a0f08'; g.fillRect(bx, by, bw, 40);
-      g.fillStyle = 'rgba(143,232,106,.45)'; g.fillRect(bx + bw * (.5 - r.zone / 2), by, bw * r.zone, 40); g.fillStyle = 'rgba(143,232,106,.9)'; g.fillRect(bx + bw * (.5 - r.zone * .18), by, bw * r.zone * .36, 40);
-      g.fillStyle = '#fff'; g.fillRect(bx + bw * r.cur - 3, by - 8, 6, 56);
-      if (r.hitAt !== undefined && r.flash > 0){ g.fillStyle = '#ffcf6a'; g.fillRect(bx + bw * r.hitAt - 2, by - 12, 4, 64); }
-      for (let k = 0; k < 5; k++){ const s = r.strikes[k]; g.fillStyle = s === undefined ? '#3a2a20' : s > .85 ? '#ffcf6a' : s > .55 ? '#8fe86a' : s > .2 ? '#e8a060' : '#a04030'; g.beginPath(); g.arc(380 + k * 30, 135, 10, 0, 7); g.fill(); }
-      // the hammer itself
-      const sw = r.flash > 0 ? 0 : r.wait > 0 && r.strikes.length ? -.9 : -.5; g.save(); g.translate(560, 120); g.rotate(sw); g.fillStyle = '#6a4a2c'; g.fillRect(-8, 0, 16, 120); g.fillStyle = '#4a4640'; g.fillRect(-40, 110, 80, 40); g.restore();
-    }
+  // the hint at the bottom of the screen
+  let hint = '';
+  if (nearForge(9)){
+    const tz = FP.temp < lo ? '<u>too cold</u>' : hot ? '<u>too hot! it\'s burning</u>' : '<i>just right</i>';
+    if (FP.grab === 'bellows') hint = FP.metal ? `<b>Click</b> to pump · ${METALS[FP.metal].name} ${Math.round(level / Math.max(1, potUnits()) * 100)}% melted · heat ${tz}` : '<b>Click</b> to pump. Toss some ore in the pot to melt.';
+    else if (FP.grab === 'wheel') hint = FP.liquid ? `<b>Hold click</b> to tip the pot · ${FP.mould ? BLUEPRINTS[FP.mould].name + ' mould' : '<u>no mould under the spout!</u>'} ${Math.round(FP.fill * 100)}% full · let go at the <b>gold line</b>` : 'The pot is empty.';
+    else if (B && B.reheat > 0) hint = 'Heating it back up...';
+    else if (B && B.strikes.length < B.need && (state.tool === 'smith' || !FP.liquid)) hint = state.tool === 'smith' ? `<b>Swing</b> at the glowing spot · ${B.strikes.length}/${B.need} · heat ${Math.round(B.heat * 100)}%${B.heat < .3 ? ' · <u>too cold, [E] reheat it</u>' : ''}` : 'Pick up the <b>smithing hammer</b> by the anvil';
+    else if (B && B.strikes.length >= B.need) hint = 'Quench it in the <b>barrel</b>';
+    else if (FP.chunks.length) hint = `${METALS[FP.metal].name} in the pot: ${Math.round(level / Math.max(1, potUnits()) * 100)}% melted · heat ${tz} · work the <b>bellows</b>`;
+    else if (FP.liquid && !(FP.cast && FP.cast.state === 'set')) hint = FP.crust ? 'The metal\'s set in the pot · pump the <b>bellows</b> to melt it again' : FP.mould ? `Molten ${METALS[FP.metal].name}! Turn the <b>wheel</b> to pour it into the ${BLUEPRINTS[FP.mould].name.toLowerCase()} mould` : `Molten ${METALS[FP.metal].name}! Pick a <b>mould</b> on the table, then turn the <b>wheel</b>`;
+    else if (FP.cast && FP.cast.state === 'cooling') hint = 'The casting is setting...';
+    else if (FP.cast && FP.cast.state === 'set') hint = `Set! Lift it out of the mould onto the <b>anvil</b> (${Math.round(FP.fill * 100)}% full)`;
+    else if (B && B.reheat > 0) hint = 'Heating it back up...';
+    else if (B && B.strikes.length < B.need) hint = state.tool === 'smith' ? `<b>Swing</b> at the glowing spot · ${B.strikes.length}/${B.need} · heat ${Math.round(B.heat * 100)}%${B.heat < .3 ? ' · <u>too cold, [E] reheat it</u>' : ''}` : 'Pick up the <b>smithing hammer</b> by the anvil';
+    else if (B) hint = 'Quench it in the <b>barrel</b>';
   }
-  for (const p of r.fx){ g.fillStyle = `rgba(255,${180 + Math.random() * 60 | 0},80,${p.t * 1.6})`; g.fillRect(p.x, p.y, 4, 4); }
-  if (r.msgT > 0){ g.globalAlpha = Math.min(1, r.msgT * 2); g.fillStyle = '#ffcf6a'; g.font = "34px 'Lilita One',Nunito"; g.textAlign = 'center'; g.fillText(r.msg, W / 2, 40); g.globalAlpha = 1; }
-}
-function forgeFinish(){
-  const r = FG.run; if (!r) return; r.done = true; cancelAnimationFrame(FG.raf);
-  const bp = BLUEPRINTS[r.bp], M_ = METALS[r.metal];
-  const q = clamp(.38 * r.s[0] + .24 * r.s[1] + .38 * r.s[2] + (r.oq - 1) * .12, 0, 1), gr = forgeGrade(q);
-  const w = { type: r.bp, metal: r.metal, q: +q.toFixed(3), dmg: Math.round(bp.dmg * M_.mult * (.6 + .6 * q)), dur: bp.dur, name: `${gr[1]} ${M_.name} ${bp.name}`, made: Date.now() };
-  state.forged.push(w); if (state.forged.length > 12) state.forged.shift(); state.fsel = state.forged.length - 1; rebuildForgedVM(); refreshForgeRack();
-  r.taken = null; SFX.jackpot && SFX.jackpot(); saveGame(true);
-  const pct = v => Math.round(v * 100) + '%';
-  $('forge').firstChild.innerHTML = `<h2>You made a <span style="color:${gr[2]}">${w.name}</span>!</h2>
-    <div class="cols"><div><canvas id="fg-w" width="420" height="260"></canvas></div><div>
-    <h3>${w.dmg} damage</h3><div>Quality <b style="color:${gr[2]}">${pct(q)}</b> (${gr[1]})</div><br>
-    <div>Smelting: <b>${pct(r.s[0])}</b><br>Pour: <b>${pct(r.s[1])}</b><br>Hammering: <b>${pct(r.s[2])}</b><br>Ore quality: <b>${r.oq >= 1 ? '+' : ''}${Math.round((r.oq - 1) * 12)}%</b></div>
-    <div class="row"><button class="lo" id="fg-back">Make another</button><button class="go" id="fg-eq">Take it [E]</button></div></div></div>`;
-  // a picture of it
-  const c = $('fg-w'), g = c.getContext('2d'); g.fillStyle = '#140a05'; g.fillRect(0, 0, 420, 260);
-  const rr = new THREE.WebGLRenderer({ alpha: true, antialias: true }); rr.setSize(420, 260, false); const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 420 / 260, .1, 20);
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x664422, 1.6)); const dl = new THREE.DirectionalLight(0xffe0b0, 2); dl.position.set(1, 2, 2); sc.add(dl);
-  const m = weaponModel(w); m.rotation.set(0, .6, -Math.PI / 2 + .25); m.position.set(-.45, -.05, 0); sc.add(m); cam.position.set(0, .05, 1.75); cam.lookAt(0, 0, 0); rr.render(sc, cam); g.drawImage(rr.domElement, 0, 0); rr.dispose();
-  $('fg-back').onclick = () => { FG.run = null; forgeMenu(); };
-  $('fg-eq').onclick = () => { equipForged(state.forged.length - 1); closeForge(); toast(`<b>${w.name}</b> in hand: <b>${w.dmg}</b> damage`); };
-  FG.stage = 'done';
-  const key = e => { if (FG.stage !== 'done' || !FG.open){ document.removeEventListener('keydown', key, true); return; } if (e.code === 'KeyE'){ e.preventDefault(); document.removeEventListener('keydown', key, true); $('fg-eq').click(); } };
-  document.addEventListener('keydown', key, true);
+  if (hint !== FP.hint){ FP.hint = hint; const el = $('fhint'); el.innerHTML = hint; el.style.display = hint && !menuOpen ? 'block' : 'none'; }
+  if (state.zone === 0 && near){ F.puff -= dt * (.5 + FP.fire); if (F.puff < 0){ F.puff = .35; const [x, z] = l2w(FORGE.x, FORGE.z, F.rot, mr(-.2, .2), -2.1); spawnPart(PGEO.dust, M(0x5a5450, { transparent: true, opacity: .45 }), new V3(x, terrainH(x, z) + 5.8, z), new V3(mr(-.3, .3), mr(1.2, 2), mr(-.3, .3)), 2.2, { g: -.4 }); } }
 }
 setTimeout(() => { rebuildForgedVM(); refreshForgeRack(); }, 0);
+
+// ============================================================ ROUND 32 IN THE MINES: liquid spills in the Rustwater Diggings, springs that run
+// dry the more you dig, loose rock you can pick up and throw back into a hole, and a banner for every new ore
+// ---------------------------------------------------------------- bullets and whiskey pour out of the wall instead of popping out as boxes and bottles
+const SPILLS = [];
+const BULLET_GEO = new THREE.CylinderGeometry(.016, .016, .06, 5), BULLET_MAT = MS(0xd8a640, { metalness: .9, roughness: .3 }), BULLET_TIP = MS(0xb86a3a, { metalness: .8, roughness: .35 });
+const WHISKEY_MAT = new THREE.MeshLambertMaterial({ color: 0x8a3e0c, emissive: 0x3a1404, transparent: true, opacity: .8, depthWrite: false });
+const WHISKEY_POOL = new THREE.MeshLambertMaterial({ color: 0x6a2e08, emissive: 0x2a0c02, transparent: true, opacity: .72, depthWrite: false });
+function spillArc(S, k){
+  // the path of the stream: out of the seam, curving down to the floor
+  const pts = [], v = .9 + 1.6 * k, h = Math.max(.2, S.p.y - S.floor), T = Math.sqrt(2 * h / 9.8);
+  for (let i = 0; i <= 10; i++){ const t = T * i / 10; pts.push(S.p.clone().addScaledVector(S.n, v * t).add(new V3(0, -4.9 * t * t, 0))); }
+  S.land = pts[10].clone(); S.land.y = S.floor; return pts;
+}
+function westSpill(p, kind, nrm){
+  const n = (nrm ? nrm.clone() : player.pos.clone().sub(p)).setY(0); if (n.lengthSq() < 1e-4) n.set(1, 0, 0); n.normalize();
+  const gy = deepGround(p.x + n.x * .8, p.y - .05, p.z + n.z * .8), floor = isFinite(gy) && gy < p.y - .05 ? gy : p.y - 1.4;
+  const S = { kind, p: p.clone().addScaledVector(n, .05), n, floor, t: 0, life: kind === 'bullets' ? 16 : 20, acc: 0, emit: 0, got: 0, mesh: null, pool: null, pile: null, rebuild: 0 };
+  spillArc(S, 1);
+  if (kind === 'liquor'){
+    S.pool = new THREE.Mesh(new THREE.CircleGeometry(1, 18), WHISKEY_POOL); S.pool.rotation.x = -Math.PI / 2; S.pool.position.copy(S.land).add(new V3(0, .03, 0)); S.pool.scale.setScalar(.05); deepG.add(S.pool);
+    SFX.splash && SFX.splash();
+  } else {
+    S.pile = new THREE.Group(); S.pile.position.copy(S.land); deepG.add(S.pile);
+    const cone = mk(lowpoly(new THREE.ConeGeometry(.5, .35, 9, 2), .04), BULLET_MAT, S.pile, 0, .17, 0); void cone; S.pile.scale.setScalar(.05);
+    SFX.reload && SFX.reload();
+  }
+  SPILLS.push(S);
+  if (!DEEP.spillTold){ DEEP.spillTold = true; toast(kind === 'bullets' ? 'Bullets are pouring out of the seam! <b>Stand under the flow</b> to catch them.' : 'Whiskey is gushing out of the rock! <b>Stand under the flow</b> to fill up.'); }
+  return S;
+}
+function updateSpills(dt){
+  for (let i = SPILLS.length; i--;){
+    const S = SPILLS[i]; S.t += dt; const k = clamp(1 - S.t / S.life, 0, 1), on = k > 0 && state.zone === 6;
+    if (S.kind === 'liquor'){
+      // the stream: a tube along the arc, thinning as the seam runs dry
+      S.rebuild -= dt; if (S.rebuild <= 0 || k <= 0){ S.rebuild = .25; if (S.mesh){ deepG.remove(S.mesh); S.mesh.geometry.dispose(); S.mesh = null; }
+        if (k > .02){ const curve = new THREE.CatmullRomCurve3(spillArc(S, k)); S.mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, .02 + .07 * k, 7, false), WHISKEY_MAT); deepG.add(S.mesh); } }
+      if (S.mesh) S.mesh.material.opacity = .6 + Math.sin(S.t * 30) * .08 + .15;
+      if (on && Math.random() < dt * 30 * k) spawnPart(PGEO.drop, WHISKEY_MAT, S.land.clone().add(new V3(mr(-.1, .1), .05, mr(-.1, .1))), new V3(mr(-1.2, 1.2), mr(.6, 2), mr(-1.2, 1.2)), mr(.3, .6), { g: 9.8, parent: deepG, floor: S.floor + .02 });
+      if (S.pool){ const tgt = Math.min(1.6, .25 + S.t * .09); S.pool.scale.setScalar(lerp(S.pool.scale.x, k > 0 ? tgt : 0, dt * (k > 0 ? 1.5 : .1))); if (S.t > S.life + 30){ deepG.remove(S.pool); S.pool = null; } }
+      if (on && Math.random() < dt * 3) SFX.drip && SFX.drip();
+    } else {
+      // bullets: a constant clattering pour of brass, piling up on the floor
+      S.emit += dt * 34 * k;
+      while (S.emit >= 1){ S.emit--; const v = S.n.clone().multiplyScalar(mr(.8, 1.8) * (.4 + k * .6)).add(new V3(mr(-.25, .25), mr(-.2, .5), mr(-.25, .25)));
+        spawnPart(BULLET_GEO, Math.random() < .3 ? BULLET_TIP : BULLET_MAT, S.p.clone().add(new V3(mr(-.08, .08), mr(-.08, .08), mr(-.08, .08))), v, mr(1.2, 2.4), { g: 9.8, parent: deepG, floor: S.floor + .03 + S.pile.scale.x * .3, spin: 14 }); }
+      if (S.pile) S.pile.scale.setScalar(Math.min(1.3, .1 + S.t * .07));
+      if (on && Math.random() < dt * 10 * k) SFX.clack && SFX.clack(4);
+    }
+    // catch it: stand under the flow (or right by the pile) and it fills your satchel (and your guns)
+    if (on && player.pos.distanceTo(S.land) < 2.4){
+      S.acc += dt * (.5 + k * .8);
+      if (S.acc >= .85){ S.acc = 0;
+        const o = { ore: S.kind, q: mr(.35, .7) * (S.kind === 'liquor' ? 1 : 1.1), mod: null }; o.kg = ORE_KG[S.kind] * o.q * .5;
+        if (satchelKg() + o.kg > SATCHEL_KG){ if (throttle('full', 2500)){ toast('Satchel full. Sell to Munch or at the bank.'); SFX.nope(); } }
+        else { state.satchel.push(o); S.got++; noteOre(o.ore);
+          if (S.kind === 'bullets'){ for (const g in GUNS) if (state.owned[g] || g === 'pistol') state.ammo[g] = (state.ammo[g] || 0) + 3; floatText('+bullets', player.pos.clone().add(new V3(0, 1.6, 0)), '', .8); SFX.reload && SFX.reload(); }
+          else { floatText('+whiskey', player.pos.clone().add(new V3(0, 1.6, 0)), '', .8); SFX.blorp && SFX.blorp(); }
+          updateHUD(); }
+      }
+    }
+    if (k <= 0 && !S.mesh && !S.pool && S.t > S.life + 2 && (S.kind !== 'bullets' || S.t > S.life + 60)){ if (S.pile) deepG.remove(S.pile); SPILLS.splice(i, 1); }
+  }
+}
+function clearSpills(){ for (const S of SPILLS){ for (const m of [S.mesh, S.pool, S.pile]) if (m) deepG.remove(m); } SPILLS.length = 0; }
+
+// ---------------------------------------------------------------- loose rock: knocked out by digging, you can carry it and throw it back into a hole
+const ROCK_GEO = lowpoly(new THREE.DodecahedronGeometry(.22, 0), .06);
+function spawnLooseRock(p, n){
+  if (bodies.filter(b => b.kind === 'rock').length >= 14) return null;
+  const m = new THREE.Mesh(ROCK_GEO, M(deepLayer(p.y).col)); m.position.copy(p).addScaledVector(n, .3); m.castShadow = true;
+  const b = addBody(m, { r: .22, kind: 'rock', zone: 6, rest: .15, fric: 6, mass: 2 }); b.vel.copy(n).multiplyScalar(1.5).add(new V3(mr(-.5, .5), 1.5, mr(-.5, .5)));
+  if (!DEEP.rockTold){ DEEP.rockTold = true; toast('A loose rock! <b>[E]</b> to pick it up, then throw it into a hole to <b>fill it back in</b>.'); }
+  return b;
+}
+function deepFill(c, r){
+  if (player.pos.distanceTo(c) < r + .45 || new V3(player.pos.x, player.pos.y + 1.2, player.pos.z).distanceTo(c) < r + .45) return false;
+  deepCarve(c, r, -2.2); SFX.thud && SFX.thud(6); player.shake = Math.max(player.shake, .08);
+  for (let k = 0; k < 8; k++) spawnPart(PGEO.dust, M(0x8a7a6a, { transparent: true, opacity: .5 }), c.clone().add(new V3(mr(-.4, .4), mr(0, .4), mr(-.4, .4))), new V3(mr(-1, 1), mr(.5, 1.5), mr(-1, 1)), .8, { g: 1, parent: deepG, grow: 1.5 });
+  return true;
+}
+function updateLooseRocks(dt){
+  if (state.zone !== 6) return;
+  for (const b of [...bodies]){
+    if (b.kind !== 'rock' || b.zone !== 6 || b.carried) continue;
+    if (b.thrownT !== undefined){ b.thrownT += dt; const sp = b.vel.length();
+      if (b.thrownT > .25 && (sp < 1.2 || b.asleep || b.thrownT > 3)){ if (deepFill(b.pos.clone().add(new V3(0, -.1, 0)), .95)){ removeBody(b); floatText('filled', b.pos.clone().add(new V3(0, .5, 0)), '', .8); } else b.thrownT = undefined; } }
+  }
+}
+
+// ---------------------------------------------------------------- springs run dry the more you dig into them
+function updateWaterSupply(){
+  const D = DEEP; if (!D.W || !D.wBudget) return;
+  const k = clamp(1 - (D.wOut || 0) / D.wBudget, 0, 1);
+  if (Math.abs(k - (D.wK ?? 1)) > .025 || (k === 0 && D.wK !== 0)){ D.wK = k; for (const o of D.WL.keys()) D.wAct.add(o);
+    if (k < .5 && !D.dryTold){ D.dryTold = true; toast('The water is running low. The spring is giving out.'); } }
+  // a splash where water pours over an edge, near you
+  if (D.wPours && Math.random() < .5){ const ns = Object.keys(D.wPours); if (ns.length){ const L = D.wPours[pick(ns)]; if (L && L.length){ const [x, y, z, h] = pick(L); if (player.pos.distanceToSquared(_spl.set(x, y, z)) < 400) for (let q = 0; q < 2; q++) spawnPart(PGEO.drop, FALL_MAT, _spl.clone().add(new V3(mr(-.2, .2), .05, mr(-.2, .2))), new V3(mr(-.8, .8), mr(.8, 1.6 + h), mr(-.8, .8)), mr(.25, .5), { g: 9.8, parent: deepG, floor: y }); } } }
+}
+const _spl = new V3();
+
+// ---------------------------------------------------------------- NEW ORE DISCOVERED
+(() => { const css = document.createElement('style'); css.textContent = `#newore{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%) scale(.7);z-index:7;pointer-events:none;opacity:0;text-align:center;font-family:'Lilita One',Nunito,sans-serif;transition:opacity .35s,transform .35s cubic-bezier(.2,1.6,.4,1)}
+#newore.show{opacity:1;transform:translate(-50%,-50%) scale(1)}#newore .t{font-size:22px;letter-spacing:4px;color:#ffe6a0;text-shadow:0 2px 0 #000,0 0 18px #ffb84a}
+#newore .n{font-size:54px;line-height:1;color:var(--oc,#fff);text-shadow:0 3px 0 #000,0 0 26px var(--oc,#fff)}#newore .s{font:700 15px Nunito,sans-serif;color:#fff;opacity:.85;text-shadow:0 1px 0 #000;margin-top:4px}`;
+  document.head.appendChild(css); const el = document.createElement('div'); el.id = 'newore'; document.body.appendChild(el); })();
+function noteOre(ore){
+  if (!ORES[ore]) return; state.seenOres = state.seenOres || []; if (state.seenOres.includes(ore)) return;
+  state.seenOres.push(ore); const el = $('newore'), O = ORES[ore], col = O.color || '#' + new THREE.Color(O.chip || 0xffffff).getHexString();
+  el.style.setProperty('--oc', col); el.innerHTML = `<div class="t">NEW ORE DISCOVERED</div><div class="n">${O.name}</div><div class="s">Worth about $${O.price} a chunk</div>`;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); SFX.jackpot && SFX.jackpot(); clearTimeout(noteOre.t); noteOre.t = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+// ============================================================ FROSTPEAK DOWNHILL: grab skis at the summit camp and race down the mountain through
+// the pines, the slalom gates and over the jumps. A lift at the bottom takes you back up.
+// The summit and the run get their own finely drawn snow (the far mountain mesh is too coarse to ski on: it floated and sank).
+const SKI_RAMPS = [160, 290, 420, 540, 640].map((r, i) => ({ r, lc: [0, -6, 5, -3, 4][i] }));
+function skiBump(r, lat){ let h = 0; for (const R of SKI_RAMPS){ const u = (r - R.r) / 11; if (u <= 0 || u >= 1) continue; const lk = 1 - smooth(3.5, 6, Math.abs(lat - R.lc)); h = Math.max(h, 2.6 * Math.pow(u, 1.5) * lk); } return h; }
+function skiGround(x, z){ const [r, lat] = skiRL(x, z); let y = terrainH(x, z); if (r > SKI_R0 - 4 && r < SKI_R1 && Math.abs(lat) < SKI_W + 1) y += skiBump(r, lat); return y; }
+const SKI_G = new THREE.Group(); surface.add(SKI_G);
+const SNOW_COL = (x, y, z, ny) => { const n = fbm(x * .08 + 7, z * .08); return new THREE.Color(ny < .75 ? 0xd2e2f0 : 0xf4f8fc).lerp(new THREE.Color(0xe6eef8), n * .5).multiplyScalar(.96 + n * .05); };
+// ---- the summit: a fine snow disc for the camp, and the coarse mountain mesh cut away under it and under the run
+(() => {
+  const pos = [], NR = 62, NS = 128, ring = i => i / NR * 74;
+  const P = (i, j) => { const r = ring(i), a = j / NS * Math.PI * 2, x = ICEPK.x + Math.cos(a) * r, z = ICEPK.z + Math.sin(a) * r; return [x, terrainH(x, z) + .02, z]; };
+  for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++){ const a = P(i, j), b = P(i, j + 1), c = P(i + 1, j), d = P(i + 1, j + 1); if (i === 0) pos.push(...a, ...d, ...c); else pos.push(...a, ...d, ...c, ...a, ...b, ...d); }
+  for (let j = 0; j < NS; j++){ const a = P(NR, j), b = P(NR, j + 1); pos.push(...a, ...b, b[0], b[1] - 8, b[2], ...a, b[0], b[1] - 8, b[2], a[0], a[1] - 8, a[2]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); colorFaces(g, SNOW_COL);
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })); m.receiveShadow = true; SKI_G.add(m);
+  // cut the far mesh where the fine snow is
+  const geo = icePeak.m.geometry, pa = geo.attributes.position.array, ca = geo.attributes.color.array, P2 = [], C2 = [];
+  for (let i = 0; i < pa.length; i += 9){ const cx = (pa[i] + pa[i + 3] + pa[i + 6]) / 3 + ICEPK.x, cz = (pa[i + 2] + pa[i + 5] + pa[i + 8]) / 3 + ICEPK.z, [r, lat] = skiRL(cx, cz);
+    if (r < 71 || (r > SKI_R0 - 2 && r < SKI_R1 - 2 && Math.abs(lat) < SKI_W - 1.2)) continue; for (let k = 0; k < 9; k++){ P2.push(pa[i + k]); C2.push(ca[i + k]); } }
+  const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); ng.setAttribute('color', new THREE.Float32BufferAttribute(C2, 3)); ng.computeVertexNormals();
+  icePeak.m.geometry.dispose(); icePeak.m.geometry = ng;
+})();
+// ---- the piste: a groomed strip down the mountain with skirts at its edges
+(() => {
+  const pos = [], NL = 28, rows = [];
+  for (let r = SKI_R0; r <= SKI_R1 + .01; r += 2){ const row = []; for (let c = 0; c <= NL; c++){ const lat = -SKI_W + 2 * SKI_W * c / NL, [x, z] = skiAt(r, lat); row.push([x, skiGround(x, z) + .04, z]); } rows.push(row); }
+  for (let i = 0; i < rows.length - 1; i++) for (let c = 0; c < NL; c++){ const a = rows[i][c], b = rows[i][c + 1], d = rows[i + 1][c], e = rows[i + 1][c + 1]; pos.push(...a, ...e, ...b, ...a, ...d, ...e); }
+  const skirt = (a, b) => pos.push(...a, ...b, b[0], b[1] - 9, b[2], ...a, b[0], b[1] - 9, b[2], a[0], a[1] - 9, a[2]);
+  for (let i = 0; i < rows.length - 1; i++){ skirt(rows[i][0], rows[i + 1][0]); skirt(rows[i + 1][NL], rows[i][NL]); }
+  for (let c = 0; c < NL; c++) skirt(rows[rows.length - 1][c], rows[rows.length - 1][c + 1]);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  colorFaces(g, (x, y, z, ny) => { const [, lat] = skiRL(x, z), c = SNOW_COL(x, y, z, ny); if (Math.abs(Math.abs(lat) - SKI_W) < 1.6) c.lerp(new THREE.Color(0xc4d4e4), .5); return c; });
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })); m.receiveShadow = true; SKI_G.add(m);
+})();
+// ---- pines (the ones on the run are what you have to dodge), slalom gates, jumps, the start and the finish
+const SKI_TREES = [], SKI_GATES = [];
+(() => {
+  const rng = mulberry32(90210), mrr = (a, b) => a + (b - a) * rng();
+  for (let r = 50; r < SKI_R1 - 15; r += 55){ if (r < 100 || SKI_RAMPS.some(R => Math.abs(R.r - r) < 22)) continue; SKI_GATES.push({ r, lc: (SKI_GATES.length % 2 ? 1 : -1) * mrr(4, 9), hit: false }); }
+  const ok = (r, lat) => !SKI_GATES.some(G => Math.abs(G.r - r) < 9 && Math.abs(G.lc - lat) < 6) && !SKI_RAMPS.some(R => r > R.r - 28 && r < R.r + 26 && Math.abs(R.lc - lat) < 8) && !SKI_TREES.some(T => Math.hypot(T.r - r, T.lat - lat) < 4.5);
+  for (let r = 95; r < SKI_R1 - 25; r += 4.2){ const n = rng() < .55 ? 1 : rng() < .5 ? 2 : 0; for (let k = 0; k < n; k++){ const lat = mrr(-SKI_W + 2, SKI_W - 2); if (ok(r, lat)) SKI_TREES.push({ r, lat, s: mrr(.8, 1.4) }); } }
+  // a wall of pines along both edges of the run
+  for (let r = 80; r < SKI_R1; r += 5) for (const s of [-1, 1]){ const lat = s * mrr(SKI_W + 1, SKI_W + 9); SKI_TREES.push({ r, lat, s: mrr(1, 1.6), edge: true }); }
+  const trunkG = new THREE.CylinderGeometry(.16, .24, 2.2, 6), c1 = new THREE.ConeGeometry(1.4, 2.6, 7), c2 = new THREE.ConeGeometry(1.05, 2.2, 7), cap = new THREE.ConeGeometry(.75, 1.3, 7);
+  const ims = [[trunkG, M(0x4a3020), 1.1], [c1, M(0x2e5a3a), 2.9], [c2, M(0x386a44), 4.3], [cap, M(0xf2f6fa), 5.5]].map(([geo, mat, y]) => ({ im: new THREE.InstancedMesh(geo, mat, SKI_TREES.length), y }));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new V3(), p = new V3();
+  SKI_TREES.forEach((T, i) => { const [x, z] = skiAt(T.r, T.lat); T.x = x; T.z = z; T.y = (T.edge ? terrainH(x, z) - .6 : skiGround(x, z)); q.setFromAxisAngle(UP0, rng() * 6); for (const I of ims){ sc.setScalar(T.s); p.set(x, T.y + I.y * T.s, z); m4.compose(p, q, sc); I.im.setMatrixAt(i, m4); } });
+  for (const I of ims){ I.im.castShadow = true; I.im.receiveShadow = true; SKI_G.add(I.im); }
+  // gates: a pair of poles with flags, red and blue in turn
+  SKI_GATES.forEach((G, i) => { const col = i % 2 ? 0x2a5ad8 : 0xd8302a; for (const s of [-1, 1]){ const [x, z] = skiAt(G.r, G.lc + s * 3), y = skiGround(x, z); mk(new THREE.CylinderGeometry(.05, .05, 2.2, 6), M(0xf0f0f0), SKI_G, x, y + 1.1, z); const f = mk(new THREE.PlaneGeometry(.8, .6), new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide }), SKI_G, x, y + 1.85, z); f.rotation.y = skiTheta(G.r) + Math.PI / 2; G.f = f; } });
+  // jumps: a lip of packed snow with a red edge so you can see it coming
+  for (const R of SKI_RAMPS){ const [x, z] = skiAt(R.r + 11, R.lc), y = skiGround(...skiAt(R.r + 10.8, R.lc)); const lip = mk(new THREE.BoxGeometry(7, .12, .3), M(0xd8302a), SKI_G, x, y - .05, z); lip.rotation.y = -skiTheta(R.r) + Math.PI / 2; for (const s of [-1, 1]){ const [px, pz] = skiAt(R.r + 10, R.lc + s * 4.2); mk(new THREE.ConeGeometry(.25, .9, 6), M(0xff8a20), SKI_G, px, skiGround(px, pz) + .45, pz); } }
+  // the start arch and the finish banner
+  const arch = (r, text, col) => { const g = new THREE.Group(); const [x, z] = skiAt(r, 0); g.position.set(x, skiGround(x, z), z); g.rotation.y = -skiTheta(r) + Math.PI / 2; SKI_G.add(g);
+    for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.3, 4.4, .3), M(0x5a3a22), g, s * 5, 2.2, 0);
+    const t = canvasTex(512, 96, (c, w, h) => { c.fillStyle = col; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = "bold 58px 'Lilita One', Nunito, sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, h / 2 + 3); });
+    mk(new THREE.PlaneGeometry(10, 1.6), new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide }), g, 0, 4, 0); return g; };
+  arch(SKI_R0 + 6, 'FROSTPEAK DOWNHILL', '#c8302a'); arch(SKI_R1 - 12, 'FINISH', '#2a5ad8');
+})();
+// ---- the ski rack at the camp, and the lift hut at the bottom
+const SKI_RACK = (() => { const r = 36, [x, z] = skiAt(r, -5), g = new THREE.Group(); g.position.set(x, terrainH(x, z), z); g.rotation.y = -SKI_A0 + Math.PI / 2; peakG.add(g);
+  for (const s of [-1, 1]) mk(new THREE.BoxGeometry(.12, 1.6, .12), M(0x5a3a22), g, s * 1.2, .8, 0); mk(new THREE.BoxGeometry(2.6, .12, .14), M(0x5a3a22), g, 0, 1.45, 0);
+  for (let k = 0; k < 5; k++){ const sk = mk(new THREE.BoxGeometry(.09, 1.7, .03), M([0xd8302a, 0x2a5ad8, 0xf0c020, 0x30a050, 0xd8302a][k]), g, -.9 + k * .45, .9, .08); sk.rotation.x = -.12; }
+  const t = canvasTex(256, 64, (c, w, h) => { c.fillStyle = '#2a1408'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd27a'; c.font = "bold 34px 'Lilita One', Nunito, sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SKIS', w / 2, h / 2 + 2); });
+  mk(new THREE.PlaneGeometry(1, .25), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }), g, 0, 1.72, 0); addCircle(x, z, .5);
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2, .8), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1; g.add(hit);
+  hit.userData.interact = { prompt: () => state.ski ? '<b>[E]</b> Put the skis back' : '<b>[E]</b> Grab a pair of skis: <b>race down the mountain</b>', use: () => state.ski ? skiOff() : skiOn() }; INTER[0].push(hit);
+  return { g, x, z };
+})();
+const SKI_LIFT = (() => { const [x, z] = skiAt(SKI_R1 + 4, 10), g = new THREE.Group(); g.position.set(x, terrainH(x, z), z); g.rotation.y = -skiTheta(SKI_R1) + Math.PI / 2; SKI_G.add(g);
+  mk(new THREE.BoxGeometry(4, 2.8, 3), M(0x7a5232), g, 0, 1.4, 0); mk(new THREE.BoxGeometry(4.6, .3, 3.6), M(0xf2f6fa), g, 0, 2.95, 0); mk(new THREE.BoxGeometry(.4, 12, .4), M(0x6a6a6a), g, 0, 6, -2.4);
+  const t = canvasTex(256, 64, (c, w, h) => { c.fillStyle = '#2a5ad8'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.font = "bold 36px 'Lilita One', Nunito, sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SKI LIFT', w / 2, h / 2 + 2); });
+  mk(new THREE.PlaneGeometry(2.4, .6), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }), g, 0, 2.2, 1.52); addCircle(x, z, 2.3);
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3, 3.4), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.4; g.add(hit);
+  hit.userData.interact = { prompt: () => '<b>[E]</b> Ride the lift back up to Frostpeak Camp', use: () => skiLift() }; INTER[0].push(hit);
+  return { g, x, z };
+})();
+// ---- the skis in your view
+const VM_SKIS = (() => { const g = new THREE.Group(); for (const s of [-1, 1]){ const sk = mk(new THREE.BoxGeometry(.09, .025, 1.9), M(0xd8302a), g, s * .16, 0, -.6); const tip = mk(new THREE.BoxGeometry(.09, .025, .25), M(0xd8302a), g, s * .16, .05, -1.6); tip.rotation.x = .45; void sk; }
+  g.position.set(0, -1.45, -.2); g.visible = false; vm.root.add(g); g.traverse(o => o.castShadow = false); return g; })();
+// ---- skiing
+function skiOn(){
+  state.ski = { v: 0, vy: 0, gvy: 0, air: false, crash: 0, t: 0, gates: 0, missed: 0, done: false, lastR: 0, lean: 0, started: false, best: state.skiBest || 0 };
+  const [x, z] = skiAt(42, 0); player.pos.set(x, skiGround(x, z), z); player.yaw = -SKI_A0 - Math.PI / 2; player.pitch = -.1; player.vel.set(0, 0, 0);
+  for (const G of SKI_GATES) G.hit = false; SFX.click(); state.swing = null;
+  toast('Skis on! <b>Mouse</b> or <b>A/D</b> to steer · <b>W</b> to push and tuck · <b>S</b> to brake · <b>Space</b> to hop · <b>E</b> to take them off when you stop');
+}
+function skiOff(){ if (!state.ski) return; state.ski = null; VM_SKIS.visible = false; SFX.click(); camera.rotation.z = 0; }
+function skiLift(){ transition(() => { const [x, z] = skiAt(42, 0); player.pos.set(x, skiGround(x, z) + .05, z); player.yaw = -SKI_A0 - Math.PI / 2; player.pitch = -.1; player.vel.set(0, 0, 0); if (state.ski){ state.ski.v = 0; state.ski.air = false; state.ski.done = false; state.ski.t = 0; state.ski.started = false; state.ski.gates = 0; state.ski.missed = 0; for (const G of SKI_GATES) G.hit = false; } else skiOn(); updateEnv(0, true); }); }
+addEventListener('keydown', e => { if (e.code === 'KeyE' && state.ski && started && !menuOpen && !modOpen && !e.repeat){ const L = state.look; if (L) return; if (state.ski.v < 1.5 && !state.ski.air){ e.stopImmediatePropagation(); skiOff(); toast('Skis off.'); } } }, true);
+const _sf = new V3();
+function skiStep(dt){
+  const P = player, S = state.ski; S.t += dt; VM_SKIS.visible = true;
+  let steer = 0; if (S.crash <= 0){ if (keys.KeyA) steer += 1; if (keys.KeyD) steer -= 1; }
+  P.yaw += steer * (1.7 - Math.min(.8, S.v * .025)) * dt;
+  const f = _sf.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)), x = P.pos.x, z = P.pos.z, e = .6;
+  const gx = (skiGround(x + e, z) - skiGround(x - e, z)) / (2 * e), gz = (skiGround(x, z + e) - skiGround(x, z - e)) / (2 * e);
+  const dn = -(gx * f.x + gz * f.z), sinA = dn / Math.sqrt(1 + dn * dn);
+  const tuck = keys.KeyW && S.v > 6, brake = keys.KeyS;
+  let a = 0;
+  if (!S.air && S.crash <= 0){ a = 9.8 * sinA - .35 - S.v * S.v * (tuck ? .0018 : .0035); if (brake) a -= 7 * Math.min(1, S.v / 2 + .2); if (keys.KeyW && S.v < 7 && Math.abs(sinA) < .25) a += 4.5; }
+  else if (S.air) a = -S.v * S.v * .001;
+  S.v = clamp(S.v + a * dt, 0, 36); if (S.crash > 0){ S.crash -= dt; S.v = Math.max(0, S.v - 20 * dt); }
+  S.v *= 1 - Math.min(.5, Math.abs(steer) * .1 * dt);
+  // sliding off the side of the run: the snow banks and pines push you back
+  let [r, lat] = skiRL(P.pos.x, P.pos.z);
+  if (r > 60 && r < SKI_R1 + 10 && Math.abs(lat) > SKI_W - 3){ const out = Math.abs(lat) - (SKI_W - 3); S.v *= 1 - Math.min(.9, out * 1.5 * dt); const [cx, cz] = skiAt(r, lat - Math.sign(lat) * Math.min(out, 6) * dt * 6); P.pos.x = cx; P.pos.z = cz; if (out > 1.5 && throttle('skiedge', 2000)) SFX.thud(4); }
+  P.pos.addScaledVector(f, S.v * dt);
+  // trees
+  if (S.crash <= 0) for (const T of SKI_TREES){ if (Math.abs(T.r - r) > 4) continue; const d = Math.hypot(T.x - P.pos.x, T.z - P.pos.z); if (d < .75 * T.s + .35 && P.pos.y < T.y + 5 * T.s){ S.crash = 1.4; const hard = S.v > 12; S.v = 0; P.pos.x += (P.pos.x - T.x) / (d || 1) * .8; P.pos.z += (P.pos.z - T.z) / (d || 1) * .8; SFX.thud(20); player.shake = .7; toast(hard ? '<b>WIPEOUT!</b> Straight into a pine.' : 'Bonk. Watch the trees!'); if (hard) hurt(8, T); S.wipe = (S.wipe || 0) + 1; break; } }
+  // the ground, and air off the jumps and the crests
+  const gy = skiGround(P.pos.x, P.pos.z);
+  if (S.air){ S.vy -= 17 * dt; P.pos.y += S.vy * dt; S.airT = (S.airT || 0) + dt; if (P.pos.y <= gy){ P.pos.y = gy; S.air = false; const hard = S.vy < -14; S.gvy = 0; if (S.airT > .6){ floatText(`${S.airT.toFixed(1)}s of air!`, P.pos.clone().add(new V3(0, 2, 0)), 'lode', 1.2); if (S.airT > 1){ addMoney(5); } } SFX.land && SFX.land(); player.shake = hard ? .4 : .15; if (hard) S.v *= .75; S.airT = 0; } }
+  else { const need = (gy - P.pos.y) / Math.max(dt, 1e-3);
+    if (S.v > 9 && need < S.gvy - 17 * dt - 7){ S.air = true; S.vy = S.gvy; S.airT = 0; P.pos.y += S.vy * dt; }
+    else { S.gvy = need; P.pos.y = gy; }
+    if (keys.Space && S.crash <= 0 && !S.hopT){ S.air = true; S.vy = S.gvy + 5; S.hopT = .5; } }
+  S.hopT = Math.max(0, (S.hopT || 0) - dt);
+  // gates and the finish
+  [r, lat] = skiRL(P.pos.x, P.pos.z);
+  if (!S.started && r > SKI_R0 + 6){ S.started = true; S.t = 0; toast('GO!'); SFX.ding(1.4); }
+  for (const G of SKI_GATES){ if (G.hit || S.lastR >= G.r || r < G.r || !S.started) continue; G.hit = true; if (Math.abs(lat - G.lc) < 3.2){ S.gates++; addMoney(10); SFX.ding(1.2); floatText('Gate! +$10', P.pos.clone().add(new V3(0, 2, 0)), 'crit', 1); } else { S.missed++; floatText('Missed gate', P.pos.clone().add(new V3(0, 2, 0)), 'dmg', 1); } }
+  if (S.started && !S.done && r > SKI_R1 - 12){ S.done = true; const tm = S.t, best = !state.skiBest || tm < state.skiBest; if (best) state.skiBest = tm; const prize = 50 + S.gates * 5; addMoney(prize); SFX.jackpot();
+    toast(`<b>FINISH!</b> ${tm.toFixed(1)}s ${best ? '<b>(new best!)</b>' : `(best ${state.skiBest.toFixed(1)}s)`} · ${S.gates} gates · +$${prize}<br>Take the <b>ski lift</b> back up for another run.`); saveGame(true); }
+  S.lastR = r;
+  // the camera: low and leaning into the turns
+  S.lean = lerp(S.lean, steer * Math.min(1, S.v / 15) * .18 + (S.crash > 0 ? Math.sin(S.t * 20) * .2 : 0), Math.min(1, dt * 6));
+  const crouch = (tuck ? .35 : 0) + (S.crash > 0 ? .6 : 0);
+  P.vel.copy(f).multiplyScalar(S.v); P.vel.y = S.air ? S.vy : 0; P.onGround = !S.air; P.tn = null; P.swim = false;
+  camera.position.set(P.pos.x, P.pos.y + P.eye - crouch, P.pos.z); camera.rotation.set(P.pitch, P.yaw, S.lean);
+  if (S.v > 4 && !S.air && Math.random() < dt * S.v * .8) spawnPart(PGEO.dust, M(0xffffff, { transparent: true, opacity: .7 }), P.pos.clone().addScaledVector(f, -.6).add(new V3(mr(-.3, .3), .1, mr(-.3, .3))), new V3(mr(-1, 1), mr(.5, 1.5), mr(-1, 1)), .6, { g: 2, grow: 1 });
+  if (S.v > 3 && !S.air && Math.random() < dt * 4) SFX.step && SFX.step('snow');
+  updateLoc();
+  return S.v > .5;
+}
+function updateSkiWorld(){ const d = Math.hypot(player.pos.x - ICEPK.x, player.pos.z - ICEPK.z); SKI_G.visible = state.zone === 0 && d < 1100; if (!state.ski) VM_SKIS.visible = false; }
+
+// ============================================================ BRIMSTONE, ALIVE: the lava vent heaves, spits and fountains; geysers gurgle, burp and
+// blast (three more of them now), with steam that hangs about afterwards; the volcano smokes all the time
+const BRIM = (() => {
+  const o = { geysers: [], vent: null, plume: [], t: 0 };
+  // ---- the lava vent: bubbles, a pulsing glow, spurts and now and then a fountain
+  const lx = HX - 14, lz = HZ + 32, ly = hH(lx, lz) + .1;
+  const pts = []; for (let k = 0; k < 6; k++){ const a = k / 6 * 6.28; pts.push(new V3(lx + Math.cos(a) * 1.3, ly, lz + Math.sin(a) * 1.3)); }
+  lavaFx(hillG, 0, pts, ly + .02, new V3(.3, 0, .2), { rate: 7, near: 70 });
+  const heave = mk(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lavaMat(.3, .2, .9), hillG, lx, ly, lz); heave.scale.set(2.2, .01, 2.2);
+  const glow = addLamp(new V3(lx, ly + 1.4, lz), [0], { c: 0xff6a1a, i: 8, d: 16, fl: 1.4 });
+  o.vent = { x: lx, z: lz, y: ly, heave, glow, next: 2, blobs: [], fountain: 0 };
+  // ---- geysers: the old one gets the new look, and three more round the springs
+  const BLOB = new THREE.IcosahedronGeometry(1, 1);
+  const mkGeyser = (gx, gz, own) => {
+    const gy = hH(gx, gz);
+    if (own){ mk(lowpoly(new THREE.CylinderGeometry(.8, 2.2, .9, 10), .12), M(0xd8cfa0), hillG, gx, gy + .35, gz); mk(new THREE.CircleGeometry(.72, 12), new THREE.MeshLambertMaterial({ color: 0x4ac8c0, emissive: 0x0a3a3a }), hillG, gx, gy + .82, gz).rotation.x = -Math.PI / 2;
+      for (let k = 0; k < 10; k++){ const a = k / 10 * 6.28; const s = mk(lowpoly(new THREE.DodecahedronGeometry(mr(.25, .45), 0), .08), M(k % 2 ? 0xe0c070 : 0xc8a860), hillG, gx + Math.cos(a) * 2.2, gy + .1, gz + Math.sin(a) * 2.2); s.scale.y = .5; }
+      platform(gx, gz, 1, 1, 0, gy + .8); }
+    const top = gy + (own ? .82 : .92);
+    const core = mk(new THREE.CylinderGeometry(.35, .6, 1, 12, 1, true), new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8aa8b8, transparent: true, opacity: .9, side: THREE.DoubleSide, depthWrite: false }), hillG, gx, top, gz);
+    const sheath = mk(new THREE.CylinderGeometry(.9, 1.3, 1, 12, 1, true), new THREE.MeshLambertMaterial({ color: 0xe8f4fa, emissive: 0x4a6070, transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false }), hillG, gx, top, gz);
+    const crown = mk(new THREE.SphereGeometry(1.4, 12, 8), new THREE.MeshLambertMaterial({ color: 0xf4fbff, emissive: 0x6a8494, transparent: true, opacity: .5, depthWrite: false }), hillG, gx, top, gz);
+    core.visible = sheath.visible = crown.visible = false;
+    const G = { x: gx, z: gz, y: top, core, sheath, crown, H: own ? mr(15, 22) : 14, t: own ? mr(6, 18) : 0, on: 0, dur: own ? mr(3, 4.5) : 3.2, own, burp: 0 };
+    o.geysers.push(G); return G;
+  };
+  const occupied = (x, z) => surfCircles.some(c => Math.hypot(x - c.x, z - c.z) < c.r + 2.6) || POOLS.some(p => Math.hypot(x - p.x, z - p.z) < p.r + 2.5);
+  for (const [a, b] of [[32, 18], [6, 42], [30, 42], [38, 4]]){ const x = HX + a, z = HZ + b; if (!occupied(x, z) && o.geysers.length < 4) mkGeyser(x, z, true); }
+  // the old geyser keeps its timer and its launch; it just looks better now
+  const U = hillG.userData.geyser; if (U){ U.jet.material.opacity = 0; o.old = mkGeyser(U.x, U.z, false); o.old.U = U; }
+  o.BLOB = BLOB;
+  return o;
+})();
+const _brv = new V3();
+function brimSpray(G, hgt, n){
+  for (let i = 0; i < n; i++) spawnPart(PGEO.drop, MB(i % 3 ? 0xe8f8ff : 0xffffff), _brv.set(G.x + mr(-.5, .5), G.y + hgt * mr(.85, 1), G.z + mr(-.5, .5)).clone(), new V3(mr(-4, 4), mr(-1, 4), mr(-4, 4)), mr(1, 1.8), { parent: surface, floor: G.y - .7 });
+}
+function brimSteam(x, y, z, n, big){
+  for (let i = 0; i < n; i++) spawnPart(PGEO.dust, M(0xf4f4f0, { transparent: true, opacity: big ? .35 : .25 }), new V3(x + mr(-1, 1), y + mr(0, 1), z + mr(-1, 1)), new V3(mr(-.6, .6), mr(.8, 2.2), mr(-.6, .6)), big ? mr(3, 5) : 2.4, { g: -.25, grow: big ? 9 : 4, spin: .3, parent: surface });
+}
+function updateBrim(dt, t){
+  const d = Math.hypot(player.pos.x - HX, player.pos.z - HZ); if (d > 320 || state.zone !== 0) return;
+  const B = BRIM; B.t += dt;
+  // ---- the vent
+  const V = B.vent, vd = Math.hypot(player.pos.x - V.x, player.pos.z - V.z);
+  const breath = .5 + .5 * Math.sin(t * .9) * Math.sin(t * .37 + 1);
+  V.heave.scale.y = .05 + breath * .35 + (V.fountain > 0 ? .5 : 0); V.glow.i = 6 + breath * 6 + (V.fountain > 0 ? 10 : 0) + Math.random() * 1.5;
+  V.next -= dt;
+  if (V.next <= 0 && vd < 120){
+    const big = Math.random() < .22; V.next = big ? mr(6, 10) : mr(1.2, 3.5);
+    const n = big ? 26 : mr(4, 9) | 0; if (big){ V.fountain = 2.2; player.shake = Math.max(player.shake, vd < 30 ? .25 : 0); if (vd < 60) SFX.erupt(clamp(.5 - vd / 140, .08, .4)); }
+    else if (vd < 40) SFX.blorp && SFX.blorp(clamp(1 - vd / 40, .2, 1));
+    for (let i = 0; i < n; i++){ const s = mr(.08, big ? .28 : .2), m = new THREE.Mesh(B.BLOB, glowM(Math.random() < .5 ? 0xff7a20 : 0xffb040, 1.5)); m.scale.setScalar(s); m.position.set(V.x + mr(-.8, .8), V.y + .2, V.z + mr(-.8, .8)); hillG.add(m);
+      V.blobs.push({ m, v: new V3(mr(-2.2, 2.2) * (big ? 1.4 : 1), mr(4, big ? 11 : 6.5), mr(-2.2, 2.2) * (big ? 1.4 : 1)), life: 4 }); }
+  }
+  if (V.fountain > 0){ V.fountain -= dt; if (Math.random() < dt * 30){ const m = new THREE.Mesh(B.BLOB, glowM(0xffa030, 1.6)); m.scale.setScalar(mr(.1, .22)); m.position.set(V.x + mr(-.4, .4), V.y + .3, V.z + mr(-.4, .4)); hillG.add(m); V.blobs.push({ m, v: new V3(mr(-1.2, 1.2), mr(8, 13), mr(-1.2, 1.2)), life: 4 }); } }
+  for (let i = V.blobs.length; i--;){ const b = V.blobs[i]; b.life -= dt; b.v.y -= 12 * dt; b.m.position.addScaledVector(b.v, dt); b.m.rotation.x += dt * 3;
+    const gy = hH(b.m.position.x, b.m.position.z);
+    if (b.m.position.y < gy + .05 || b.life <= 0){ hillG.remove(b.m); V.blobs.splice(i, 1);
+      const inPool = Math.hypot(b.m.position.x - V.x, b.m.position.z - V.z) < 2.6;
+      for (let q = 0; q < (inPool ? 3 : 6); q++) spawnPart(PGEO.ember, glowM(q % 2 ? 0xff7a20 : 0xffd060, 1.4), b.m.position.clone().setY(gy + .1), new V3(mr(-1.5, 1.5), mr(1, 3), mr(-1.5, 1.5)), mr(.4, .8), { g: 12, parent: surface });
+      if (!inPool){ const sc = mk(new THREE.CircleGeometry(b.m.scale.x * 2.2, 7), glowM(0xff6a1a, 1.2), surface, b.m.position.x, gy + .04, b.m.position.z); sc.rotation.x = -Math.PI / 2; V.scorch = V.scorch || []; V.scorch.push({ m: sc, t: 0 }); }
+      if (!inPool && player.pos.distanceTo(b.m.position) < .9) hurt(10, b.m.position); } }
+  if (V.scorch) for (let i = V.scorch.length; i--;){ const s = V.scorch[i]; s.t += dt; s.m.material = s.t < 1.5 ? glowM(0xff6a1a, 1.2) : s.t < 3.5 ? glowM(0x8a2a10, .5) : M(0x1e1816); if (s.t > 25){ surface.remove(s.m); V.scorch.splice(i, 1); } }
+  // heat shimmer and ash over the vent
+  if (vd < 80 && Math.random() < dt * 6) spawnPart(PGEO.dust, M(0x5a4a44, { transparent: true, opacity: .25 }), new V3(V.x + mr(-1.5, 1.5), V.y + .5, V.z + mr(-1.5, 1.5)), new V3(mr(-.2, .2), mr(1.5, 2.5), mr(-.2, .2)), 3, { g: -.2, grow: 4, spin: .2, parent: surface });
+  // ---- geysers
+  for (const G of B.geysers){
+    const gd = Math.hypot(player.pos.x - G.x, player.pos.z - G.z);
+    let on = 0, k = 0, pre = 0;
+    if (G.U){ on = G.U.on > 0 ? G.U.on : 0; pre = G.U.on <= 0 && G.U.t < 2.5 ? 1 - G.U.t / 2.5 : 0; if (on > 0) k = Math.min(1, on * 2) * Math.min(1, (3.2 - on) * 4); }
+    else { G.t -= dt; if (G.on <= 0 && G.t <= 0){ G.on = G.dur; G.t = mr(10, 24); if (gd < 70) SFX.erupt(clamp(.6 - gd / 110, .08, .5)); }
+      if (G.on > 0){ G.on -= dt; on = G.on; k = Math.min(1, G.on * 2) * Math.min(1, (G.dur - G.on) * 3.5); } else pre = G.t < 2.5 ? 1 - G.t / 2.5 : 0;
+      if (G.on > 0 && state.zone === 0 && gd < 1.4 && player.pos.y < G.y + 1.5 && k > .5){ player.vel.y = 20; player.onGround = false; player.tumble = .6; SFX.boing && SFX.boing(14); } }
+    // gurgling before it goes: the pool boils, little burps of water, the ground trembles if you're close
+    if (pre > 0){ G.burp -= dt; if (G.burp <= 0){ G.burp = mr(.15, .6) * (1.2 - pre); brimSpray(G, .5 + pre * 2.5, 3 + pre * 6 | 0); brimSteam(G.x, G.y, G.z, 1, false); if (gd < 25 && pre > .6) player.shake = Math.max(player.shake, .08 * pre); if (gd < 30 && throttle('gurgle' + G.x, 400)) SFX.blorp && SFX.blorp(.3 + pre * .5); } }
+    const hgt = G.H * k * (1 + .08 * Math.sin(B.t * 13 + G.x) + .05 * Math.sin(B.t * 29));
+    const vis = hgt > .2; G.core.visible = G.sheath.visible = G.crown.visible = vis;
+    if (vis){ const w = 1 + .12 * Math.sin(B.t * 17), w2 = 1 + .15 * Math.sin(B.t * 11 + 1);
+      G.core.scale.set(w, hgt, w); G.core.position.y = G.y + hgt / 2; G.sheath.scale.set(w2, hgt * .85, w2); G.sheath.position.y = G.y + hgt * .425;
+      G.crown.position.y = G.y + hgt; { const cs = 1.2 + k * .9 + .25 * Math.sin(B.t * 9); G.crown.scale.set(cs * 1.5, cs * .55, cs * 1.5); } G.crown.material.opacity = .22 + .1 * Math.sin(B.t * 7);
+      if (gd < 160){ brimSpray(G, hgt, 4); if (Math.random() < dt * 14) brimSteam(G.x, G.y + hgt * mr(.3, 1), G.z, 1, true); if (Math.random() < dt * 20) spawnPart(PGEO.drop, MB(0xe8f8ff), new V3(G.x + mr(-1, 1), G.y + .1, G.z + mr(-1, 1)), new V3(mr(-5, 5), mr(1, 3), mr(-5, 5)), .8, { parent: surface, floor: G.y - .7 }); } }
+    // steam hangs about afterwards and drifts off
+    if (!vis && (G.after = (G.after || 0) + (on > 0 ? 0 : dt)) < 6 && Math.random() < dt * 3 && gd < 120) brimSteam(G.x, G.y + 2, G.z, 1, true);
+    if (vis) G.after = 0;
+    if (!vis && pre <= 0 && Math.random() < dt * .8 && gd < 80) brimSteam(G.x, G.y, G.z, 1, false);
+  }
+}
+// the volcano smokes: a tall dark plume, always rising out of the crater
+const VPLUME = (() => { const L = []; for (let i = 0; i < 22; i++){ const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshLambertMaterial({ color: 0x4a4440, emissive: 0x1a0c06, transparent: true, opacity: 0, depthWrite: false, fog: false })); m.position.set(0, volcano.top + 40, 0); volcano.g.add(m); L.push({ m, t: i / 22 * 30, ox: mr(-40, 40), oz: mr(-40, 40) }); } return L; })();
+function updateVolcanoPlume(dt){
+  if (!volcano.g.visible) return;
+  for (const P of VPLUME){ P.t += dt; if (P.t > 30) P.t -= 30; const u = P.t / 30; P.m.position.set(P.ox * (.3 + u) + u * 160, volcano.top + 30 + u * 480, P.oz * (.3 + u) - u * 70); P.m.scale.set(40 + u * 170, (40 + u * 170) * .7, 40 + u * 170); P.m.material.opacity = Math.min(1, u * 6) * (1 - u) * .38; P.m.material.emissiveIntensity = (1 - u) * 1.2; }
+}
 
 // ============================================================ SAVE / LOAD
 function saveGame(quiet){
   if (!started || DEMO) return false;
   const onTop = state.zone === 0 && !state.riding && !player.tn && !state.fly, town = Math.hypot(player.pos.x - TOWN.x, player.pos.z - TOWN.z) < 200, forest = Math.hypot(player.pos.x - FOREST.x, player.pos.z - FOREST.z) < 200, hill = Math.hypot(player.pos.x - HILL.x, player.pos.z - HILL.z) < 220;
-  return LS.set('gr_save', { v: 3, dyn: state.dyn, torches: state.torches, gotTorches: state.gotTorches, deepBest: DEEP.best, deepFound: [...DEEP.found], forged: state.forged || [], fsel: state.fsel || 0, mines: (mineStash(), state.mineSaves || {}), money: state.money, owned: state.owned, lanternOn: state.lanternOn, tool: state.tool, caves: entrances.map(e => e.unlocked), where: town ? 'Rustwater' : forest ? 'Fernhollow' : hill ? 'Cinder Rock' : "Pebble Creek",
+  return LS.set('gr_save', { v: 3, dyn: state.dyn, torches: state.torches, gotTorches: state.gotTorches, deepBest: DEEP.best, deepFound: [...DEEP.found], forged: state.forged || [], skiBest: state.skiBest || 0, seenOres: state.seenOres || null, fsel: state.fsel || 0, mines: (mineStash(), state.mineSaves || {}), money: state.money, owned: state.owned, lanternOn: state.lanternOn, tool: state.tool, caves: entrances.map(e => e.unlocked), where: town ? 'Rustwater' : forest ? 'Fernhollow' : hill ? 'Cinder Rock' : "Pebble Creek",
     seed: state.seed, satchel: state.satchel, broken: caves.map(c => [...(c.broken || [])]), pos: onTop ? [player.pos.x, player.pos.y, player.pos.z, player.yaw] : null, t: Date.now() });
 }
 function applySave(d){
   if (!d) return;
-  state.mineSaves = d.mines || {}; state.forged = d.forged || []; state.fsel = d.fsel || 0; if (typeof rebuildForgedVM === 'function'){ rebuildForgedVM(); refreshForgeRack(); } if (DEEP.built){ DEEP.built = false; DEEP.theme = 'camp'; }
+  state.mineSaves = d.mines || {}; state.forged = d.forged || []; state.skiBest = d.skiBest || 0; state.seenOres = d.seenOres || null; state.fsel = d.fsel || 0; if (typeof rebuildForgedVM === 'function'){ rebuildForgedVM(); refreshForgeRack(); } if (DEEP.built){ DEEP.built = false; DEEP.theme = 'camp'; }
   if (d.seed && d.seed !== state.seed){ state.seed = d.seed; resetLine('camp'); }
   state.money = d.money | 0; Object.assign(state.owned, d.owned || {}); state.lanternOn = d.lanternOn ?? true; state.tool = (d.tool === 'forged' && (d.forged || []).length) || d.tool === 'pan' || d.tool === 'pick' || d.tool === 'drill' || d.tool === 'jack' || GUNS[d.tool] ? d.tool : 'hand'; state.satchel = (d.satchel || []).filter(o => ORES[o.ore]); if (d.v !== 3){ d.broken = []; d.pos = null; } state.dyn = clamp(d.dyn | 0, 0, 100); state.torches = d.torches | 0; state.gotTorches = !!d.gotTorches; DEEP.best = d.deepBest || 0; DEEP.found = new Set(d.deepFound || []); if (!['hand', 'pick', 'pan', 'drill', 'jack'].includes(state.tool) && !GUNS[state.tool]) state.tool = 'hand'; if (d.broken && d.broken.length < 4) d.broken = [];
   for (const slot of board.slots) if (slot.it.unique && state.owned[slot.it.id]) markOwned(slot);
@@ -8665,6 +9231,7 @@ cvs.addEventListener('mousedown', e => {
   if (!locked){ requestLock(); return; }
   if (state.riding){ if (e.button === 0) knockLever(); return; }
   if (e.button === 0){
+    if (FP.grab && forgeClick()){ mouseDown = FP.grab === 'wheel'; return; }
     mouseDown = true;
     if (state.carrying){ mouseDown = false; dropCarried(true, .85); }
     else if (state.tool === 'pan' && !state.pan) startPan();
@@ -8695,10 +9262,12 @@ $('m-close').onclick = () => setMod(false);
 $('m-money').onchange = e => { state.infinite = e.target.checked; updateHUD();  };
 $('m-lucky').onchange = e => { state.lucky = e.target.checked;  };
 if (false) $('m-guns').onclick = () => { for (const k in GUNS){ state.owned[k] = true; state.ammo[k] = GUNS[k].mag; if (GUN_MODELS[k].shown) GUN_MODELS[k].shown.visible = false; } SFX.reload(); selectTool('revolver'); updateHUD(); saveGame(true); };
+$('m-boss-baron').onchange = e => { if (e.target.checked){ if (!BOSSES.some(b => b.kind === 'baron')){ setMod(false); toast('The ground starts to rumble...'); setTimeout(() => spawnBoss('baron'), 1200); } } else despawnBoss('baron'); };
+$('m-boss-bear').onchange = e => { if (e.target.checked){ if (!BOSSES.some(b => b.kind === 'bear')){ setMod(false); spawnBoss('bear'); } } else despawnBoss('bear'); };
 $('m-fly').onchange = e => { state.fly = e.target.checked; if (state.fly && state.riding) stopDrive(false); player.vel.set(0, 0, 0);  };
 const SPAWNS = { peak: { x: ICEPK.x, z: ICEPK.z + 24, yaw: 0, name: 'Frostpeak Camp' }, camp: { x: 2, z: 17.5, yaw: 0, name: "Pebble Creek" }, town: { x: 409, z: TOWN.z, yaw: -Math.PI / 2, name: 'Rustwater' }, hill: { x: HILL.x + 2, z: HILL.z + 6, yaw: Math.PI, name: 'Cinder Rock' }, forest: { x: FOREST.x + 4, z: FOREST.z + 3, yaw: Math.atan2(-(-343.5 - FOREST.x), -(-193.2 - FOREST.z)), name: 'Fernhollow' } };
 function teleport(where){
-  const sp = SPAWNS[where]; setMod(false);
+  const sp = SPAWNS[where]; setMod(false); if (state.ski) skiOff();
   transition(() => { if (DEEP.rail && DEEP.rail.on) railOff(); if (state.riding) stopDrive(false); player.pos.set(sp.x, terrainH(sp.x, sp.z) + .05, sp.z); player.vel.set(0, 0, 0); player.yaw = sp.yaw; player.pitch = 0; player.tn = null; player.onCart = false; player.safe = null; setZone(0); updateEnv(0, true); });
 }
 $('m-tp-camp').onclick = () => teleport('camp');
@@ -8793,7 +9362,7 @@ function step(now){
     if (!s.hit && s.t / s.dur >= s.def.hit){ s.hit = true; if (doHit()){ s.impact = true; s.stop = .07; s.t = s.def.hit * s.dur; } }
     if (s.t >= s.dur) state.swing = null;
   }
-  if (live && !state.riding && !(DEEP.rail && DEEP.rail.on) && !state.swing && mouseDown && locked && !state.carrying && !state.pan && state.tool !== 'pan' && state.tool !== 'drill' && state.tool !== 'jack' && state.tool !== 'dyn' && state.tool !== 'torch' && state.tool !== 'fish' && !GUNS[state.tool] && state.switchT <= 0 && !player.swim) startSwing();
+  if (live && !state.riding && !(DEEP.rail && DEEP.rail.on) && !state.swing && mouseDown && !FP.grab && locked && !state.carrying && !state.pan && state.tool !== 'pan' && state.tool !== 'drill' && state.tool !== 'jack' && state.tool !== 'dyn' && state.tool !== 'torch' && state.tool !== 'fish' && !GUNS[state.tool] && state.switchT <= 0 && !player.swim) startSwing();
   state.drillOn = live && !state.riding && mouseDown && locked && state.tool === 'drill' && !state.carrying && !player.swim && state.switchT <= 0;
   if (state.drillOn){ state.drillT -= dt; if (state.drillT <= 0){ state.drillT = .1; doDrill(); } }
   state.jackOn = live && !state.riding && mouseDown && locked && state.tool === 'jack' && !state.carrying && !player.swim && state.switchT <= 0;
@@ -8804,7 +9373,7 @@ function step(now){
   const sub = 3; for (let s = 0; s < sub; s++) for (let i = bodies.length - 1; i >= 0; i--){ const b = bodies[i]; if (b && b.zone === state.zone || (b && !b.asleep && b.zone === 0)) stepBody(b, dt / sub); }
   // world anim
   if (state.zone === 0){
-    updateWater(time, dt); updateFoam(dt); updateFish(dt); updateSwimmers(time, dt); updateTown(dt, time); updateForest(dt, time); updateCampExtras(dt, time); updateHill(dt, time); updateVolcano(dt, time); updateBeeFarm(dt, time); updatePeak(dt, time);
+    updateWater(time, dt); updateFoam(dt); updateFish(dt); updateSwimmers(time, dt); updateTown(dt, time); updateForest(dt, time); updateCampExtras(dt, time); updateHill(dt, time); updateBrim(dt, time); updateVolcanoPlume(dt); updateVolcano(dt, time); updateBeeFarm(dt, time); updatePeak(dt, time);
     rapids.forEach((r, i) => r.scale.setScalar(1 + Math.sin(time * 5 + i) * .06));
     fire.fl.forEach((f, i) => { f.scale.set(1 + Math.sin(time * 13 + i) * .12, 1 + Math.sin(time * 9 + i * 2) * .2, 1 + Math.cos(time * 11 + i) * .12); });
     if (Math.random() < dt * 8) spawnPart(PGEO.ember, MB(0xffb040), new V3(FIRE.x + mr(-.2, .2), terrainH(FIRE.x, FIRE.z) + .6, FIRE.z + mr(-.2, .2)), new V3(mr(-.3, .3), mr(1.5, 2.6), mr(-.3, .3)), mr(.8, 1.4), { g: -.5, parent: surface, spin: 4 });
